@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BetterOutlook</string>
+    <string name="xposed_description">Make Outlook better. A lightweight LSPosed module for Outlook on Android.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BetterOutlook</string>
+    <string name="xposed_description">让 Outlook 更好用。为 Android 版 Outlook 打造的轻量级 LSPosed 增强模块。</string>
+</resources>

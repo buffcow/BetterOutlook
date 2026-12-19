@@ -1,0 +1,118 @@
+package io.github.buffcow.betteroutlook
+
+import android.os.Process
+import io.github.buffcow.betteroutlook.hook.HookInstaller
+import io.github.buffcow.betteroutlook.hook.HookRegistry
+import io.github.buffcow.betteroutlook.hook.InboxAdsHook
+import io.github.libxposed.api.XposedInterface.HookHandle
+import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface
+
+/**
+ * @author qingyu
+ * <p>Create on 2026/07/27 14:30</p>
+ */
+class MainModule : XposedModule() {
+
+    private var processName: String? = null
+
+    @Volatile
+    private var outlookClassLoader: ClassLoader? = null
+
+    override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
+        super.onModuleLoaded(param)
+        initialize(param)
+    }
+
+    override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
+        super.onPackageReady(param)
+        if (!shouldInstallHooks(param)) {
+            return
+        }
+        logPackageReady(param)
+        installHooks(param.classLoader)
+    }
+
+    override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
+        val loader = outlookClassLoader ?: return false
+        if (getApiVersion() < API_102 || processName != OUTLOOK_PACKAGE) return false
+
+        // Only pass Outlook's loader. Objects from this module would retain the old generation.
+        param.setSavedInstanceState(loader)
+        return true
+    }
+
+    override fun onHotReloaded(param: XposedModuleInterface.HotReloadedParam) {
+        if (getApiVersion() < API_102) return
+
+        // The framework skips the startup callbacks. The default reload callback unhooks everything.
+        initialize(param)
+        with(param) {
+            val loader = savedInstanceState as? ClassLoader
+            val oldHooks = oldHookHandles
+            if (processName != OUTLOOK_PACKAGE || loader == null) {
+                HookRegistry(oldHooks).removeObsoleteHooks()
+                logError("Missing Outlook process or class loader on hot reload, restart Outlook")
+                return
+            }
+            logDebug("Hot reload: pid=${Process.myPid()}, oldHooks=${oldHooks.size}")
+            installHooks(loader, oldHooks)
+        }
+    }
+
+    private fun initialize(param: XposedModuleInterface.ModuleLoadedParam) {
+        xposedModule = this
+        processName = param.processName
+    }
+
+    private fun shouldInstallHooks(
+        param: XposedModuleInterface.PackageReadyParam,
+    ): Boolean {
+        return param.run {
+            if (!isFirstPackage || packageName != OUTLOOK_PACKAGE) {
+                return@run false
+            }
+            if (this@MainModule.processName != OUTLOOK_PACKAGE) {
+                logDebug("skipped process: ${this@MainModule.processName}")
+                return@run false
+            }
+            true
+        }
+    }
+
+    private fun logPackageReady(param: XposedModuleInterface.PackageReadyParam) {
+        param.run {
+            logDebug(
+                "Target package ready: package=$packageName, " +
+                        "process=${this@MainModule.processName}, " +
+                        "pid=${Process.myPid()}, " +
+                        "module=${System.identityHashCode(this@MainModule)}, " +
+                        "classLoader=${System.identityHashCode(classLoader)}",
+            )
+        }
+    }
+
+    private fun installHooks(classLoader: ClassLoader, oldHooks: List<HookHandle> = emptyList()) {
+        val hooks = HookRegistry(oldHooks)
+        try {
+            installHookSafely(InboxAdsHook(classLoader, hooks))
+        } finally {
+            hooks.removeObsoleteHooks()
+        }
+        // Publish only after installation so a reload cannot take over during startup.
+        outlookClassLoader = classLoader
+    }
+
+    private fun installHookSafely(installer: HookInstaller) {
+        runCatching(installer::install).onFailure {
+            logError("${installer.javaClass.simpleName} hook installation failed; ignored", it)
+        }
+    }
+
+    companion object {
+        private const val OUTLOOK_PACKAGE = "com.microsoft.office.outlook"
+    }
+}
+
+internal lateinit var xposedModule: XposedModule
+    private set

@@ -1,0 +1,60 @@
+# BetterOutlook
+
+[English](README.md) · **简体中文**
+
+> 让 Outlook 更好用。为 Android 版 Outlook 打造的轻量级 LSPosed 增强模块。
+
+BetterOutlook 从日常阅读和管理邮件的细节入手，让收发邮件更顺手。模块仅在 Outlook 主进程中运行，无需修改原版 APK。
+
+## 功能
+
+| 功能             | 说明                                                                 | 最低 Xposed API |
+|------------------|----------------------------------------------------------------------|:---------------:|
+| **收件箱去广告** | 拦截广告请求，移除普通收件箱及「重点」「其他」标签页中的广告和占位。 |       101       |
+
+## 兼容性
+
+| 组件    | 要求                               |
+|---------|------------------------------------|
+| Android | 12L（API 32）及以上                |
+| LSPosed | 支持现代 Xposed API 101 及以上版本 |
+| Outlook | `com.microsoft.office.outlook`     |
+
+使用 **Xposed API 101** 时，每次更新模块后都需要重启 Outlook。**API 102 及以上版本**支持自动热重载，覆盖安装新版模块即可。从不支持热重载的旧版升级时，仍需重启一次
+Outlook。
+
+当前适配基于 Outlook **5.2648.2**（版本代码 **82648023**）的 APK 静态分析，尚待真机验证。Outlook 更新后，内部方法可能发生变化。
+
+## 安装与启用
+
+1. 安装 BetterOutlook APK，可通过[源码构建](#源码构建)获取。
+2. 在 LSPosed 中启用 **BetterOutlook**，确认作用域已勾选 **Microsoft Outlook**。
+3. 强行停止 Outlook 后重新打开，模块会自动生效。目前没有单独的设置界面。
+
+如需恢复原有行为，在 LSPosed 中停用模块并重启 Outlook 即可。
+
+## 问题排查
+
+在 LSPosed 日志中搜索 `BetterOutlook`。反馈问题时，请附上 Outlook 版本、出现问题的页面和相关日志，并先移除个人信息。
+
+<details>
+<summary>收件箱仍然显示广告</summary>
+
+检查日志中是否同时出现 `Installed inbox ad placement hook` 和 `Installed inbox ad fetch hook`。BetterOutlook 会从
+`ConversationListAdsViewModel` 的依赖中分别定位广告展示和请求方法。如果 Outlook 更新导致方法签名变化，模块会跳过无法唯一匹配的 Hook。
+
+</details>
+
+## 源码构建
+
+准备好 JDK 25 和 Android SDK Platform 37 后，在项目根目录运行以下命令。
+
+```sh
+./gradlew assembleDebug
+```
+
+Windows 用户可运行 `.\gradlew.bat assembleDebug`。生成的安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。
+
+## 许可证
+
+[Apache License 2.0](LICENSE)
