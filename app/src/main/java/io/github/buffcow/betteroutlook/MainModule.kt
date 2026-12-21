@@ -4,6 +4,7 @@ import android.os.Process
 import io.github.buffcow.betteroutlook.hook.HookInstaller
 import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.InboxAdsHook
+import io.github.buffcow.betteroutlook.hook.markread.MarkAllReadHook
 import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
@@ -15,6 +16,7 @@ import io.github.libxposed.api.XposedModuleInterface
 class MainModule : XposedModule() {
 
     private var processName: String? = null
+    private var markAllReadHook: MarkAllReadHook? = null
 
     @Volatile
     private var outlookClassLoader: ClassLoader? = null
@@ -37,6 +39,9 @@ class MainModule : XposedModule() {
         val loader = outlookClassLoader ?: return false
         if (getApiVersion() < API_102 || processName != OUTLOOK_PACKAGE) return false
 
+        // Keep the active generation until Outlook's confirmation callbacks have been released.
+        if (markAllReadHook?.stop() == false) return false
+        markAllReadHook = null
         // Only pass Outlook's loader. Objects from this module would retain the old generation.
         param.setSavedInstanceState(loader)
         return true
@@ -96,6 +101,7 @@ class MainModule : XposedModule() {
         val hooks = HookRegistry(oldHooks)
         try {
             installHookSafely(InboxAdsHook(classLoader, hooks))
+            markAllReadHook = MarkAllReadHook(classLoader, hooks).also(::installHookSafely)
         } finally {
             hooks.removeObsoleteHooks()
         }
