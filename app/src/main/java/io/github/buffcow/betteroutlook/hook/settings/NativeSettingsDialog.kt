@@ -129,6 +129,10 @@ internal class NativeSettingsDialog(
                     refreshFolders()
                 }
             }
+            val readLabel = if (chinese) "多选时优先标为已读" else "Prefer Mark as Read for mixed selections"
+            row(scope, readLabel, settings.preferMarkRead) { checked ->
+                change { settings.preferMarkRead = checked }
+            }
         }
         val body = callback(alert.parameterTypes[5]) {
             // The message slot is a Box. Use the default zero content padding and top arrangement.

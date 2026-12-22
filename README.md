@@ -14,6 +14,7 @@ original APK untouched.
 | **Inbox ad blocking**       | Blocks ad requests and removes ad rows and placeholders from the regular inbox and the **Focused** and **Other** tabs. |        101         |
 | **Mark all as read**        | The toolbar button appears only when the folder has unread mail. Tap it to open Outlook’s confirmation dialog.         |        101         |
 | **Junk Email unread count** | Shows only unread messages in the Junk Email badge in the folder list and Favorites. Hides the badge at zero.          |        101         |
+| **Prefer Mark as Read**     | Shows **Mark as Read** when you select both read and unread messages in a mail list or search results.                 |        101         |
 | **BetterOutlook settings**  | Open **Settings → More → BetterOutlook** to manage each feature using Outlook’s native switches.                       |        101         |
 
 Marking a folder as read affects the entire folder, including **Focused** and **Other** and messages that haven’t been

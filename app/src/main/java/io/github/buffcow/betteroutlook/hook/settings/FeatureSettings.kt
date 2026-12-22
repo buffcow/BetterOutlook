@@ -50,9 +50,14 @@ internal class FeatureSettings(loader: ClassLoader) {
         get() = store?.getBoolean(SPAM_UNREAD_ONLY, true) ?: true
         set(value) = checkNotNull(store).edit().putBoolean(SPAM_UNREAD_ONLY, value).apply()
 
+    var preferMarkRead: Boolean
+        get() = store?.getBoolean(PREFER_MARK_READ, true) ?: true
+        set(value) = checkNotNull(store).edit().putBoolean(PREFER_MARK_READ, value).apply()
+
     private companion object {
         const val BLOCK_ADS = "block_inbox_ads"
         const val MARK_ALL_READ = "mark_all_read"
         const val SPAM_UNREAD_ONLY = "spam_unread_only"
+        const val PREFER_MARK_READ = "prefer_mark_read"
     }
 }
