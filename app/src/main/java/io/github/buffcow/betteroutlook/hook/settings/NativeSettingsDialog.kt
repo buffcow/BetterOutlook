@@ -20,6 +20,7 @@ internal class NativeSettingsDialog(
     private val compose: OutlookCompose,
     private val settings: FeatureSettings,
     private val refreshToolbar: () -> Unit,
+    private val refreshFolders: () -> Unit,
 ) {
     private val alert = loader.loadClass("com.microsoft.office.outlook.uicomposekit.ui.dialogs.OutlookAlertDialogKt")
         .findMethod("OutlookAlertDialog", 10)
@@ -119,6 +120,13 @@ internal class NativeSettingsDialog(
                 change {
                     settings.markAllRead = checked
                     refreshToolbar()
+                }
+            }
+            val spamLabel = if (chinese) "垃圾邮件仅显示未读数量" else "Show only unread count for Junk Email"
+            row(scope, spamLabel, settings.spamUnreadOnly) { checked ->
+                change {
+                    settings.spamUnreadOnly = checked
+                    refreshFolders()
                 }
             }
         }

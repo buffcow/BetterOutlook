@@ -7,7 +7,7 @@ import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.logError
 
 /**
- * Stores both feature switches in a private preferences file shared by Outlook's accounts.
+ * Stores feature switches in a private preferences file shared by Outlook's accounts.
  *
  * @author qingyu
  * Email: 42611305+buffcow@users.noreply.github.com
@@ -46,8 +46,13 @@ internal class FeatureSettings(loader: ClassLoader) {
         get() = store?.getBoolean(MARK_ALL_READ, true) ?: true
         set(value) = checkNotNull(store).edit().putBoolean(MARK_ALL_READ, value).apply()
 
+    var spamUnreadOnly: Boolean
+        get() = store?.getBoolean(SPAM_UNREAD_ONLY, true) ?: true
+        set(value) = checkNotNull(store).edit().putBoolean(SPAM_UNREAD_ONLY, value).apply()
+
     private companion object {
         const val BLOCK_ADS = "block_inbox_ads"
         const val MARK_ALL_READ = "mark_all_read"
+        const val SPAM_UNREAD_ONLY = "spam_unread_only"
     }
 }

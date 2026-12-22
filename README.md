@@ -9,11 +9,12 @@ original APK untouched.
 
 ## Features
 
-| Feature                    | Description                                                                                                            | Minimum Xposed API |
-|----------------------------|------------------------------------------------------------------------------------------------------------------------|:------------------:|
-| **Inbox ad blocking**      | Blocks ad requests and removes ad rows and placeholders from the regular inbox and the **Focused** and **Other** tabs. |        101         |
-| **Mark all as read**       | The toolbar button appears only when the folder has unread mail. Tap it to open Outlook’s confirmation dialog.         |        101         |
-| **BetterOutlook settings** | Open **Settings → More → BetterOutlook** to switch either feature on or off using Outlook’s native controls.           |        101         |
+| Feature                     | Description                                                                                                            | Minimum Xposed API |
+|-----------------------------|------------------------------------------------------------------------------------------------------------------------|:------------------:|
+| **Inbox ad blocking**       | Blocks ad requests and removes ad rows and placeholders from the regular inbox and the **Focused** and **Other** tabs. |        101         |
+| **Mark all as read**        | The toolbar button appears only when the folder has unread mail. Tap it to open Outlook’s confirmation dialog.         |        101         |
+| **Junk Email unread count** | Shows only unread messages in the Junk Email badge in the folder list and Favorites. Hides the badge at zero.          |        101         |
+| **BetterOutlook settings**  | Open **Settings → More → BetterOutlook** to manage each feature using Outlook’s native switches.                       |        101         |
 
 Marking a folder as read affects the entire folder, including **Focused** and **Other** and messages that haven’t been
 downloaded. In the unified inbox, it applies to all accounts. Outlook can’t undo this action.
@@ -37,11 +38,12 @@ updates may change the internal methods the module uses.
 
 1. Install the BetterOutlook APK. You can [build it from source](#build-from-source).
 2. Enable **BetterOutlook** in LSPosed and confirm that **Microsoft Outlook** is selected in its scope.
-3. Force stop Outlook, then reopen it. Both features are on by default.
+3. Force stop Outlook, then reopen it. All features are on by default.
 
 In Outlook, open **Settings → More → BetterOutlook**. Changes are saved immediately for all accounts on this device.
 The toolbar button updates when you change its switch. Ad blocking applies the next time Outlook checks or requests an ad.
-Clearing Outlook’s app data resets both switches.
+Turn off **Show only unread count for Junk Email** to restore Outlook’s total message count.
+Clearing Outlook’s app data resets all switches.
 
 To restore the original behavior, disable the module in LSPosed and restart Outlook.
 

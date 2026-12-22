@@ -4,6 +4,7 @@ import android.os.Process
 import io.github.buffcow.betteroutlook.hook.HookInstaller
 import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.InboxAdsHook
+import io.github.buffcow.betteroutlook.hook.SpamUnreadHook
 import io.github.buffcow.betteroutlook.hook.markread.MarkAllReadHook
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.settings.SettingsHook
@@ -109,8 +110,10 @@ class MainModule : XposedModule() {
             installHookSafely(InboxAdsHook(classLoader, hooks, settings))
             val markRead = MarkAllReadHook(classLoader, hooks, settings)
             markAllReadHook = markRead.also(::installHookSafely)
-            settingsHook = SettingsHook(classLoader, hooks, settings, markRead::onSettingChanged)
-                .also(::installHookSafely)
+            val spam = SpamUnreadHook(classLoader, hooks, settings).also(::installHookSafely)
+            settingsHook = SettingsHook(
+                classLoader, hooks, settings, markRead::onSettingChanged, spam::onSettingChanged
+            ).also(::installHookSafely)
         } finally {
             hooks.removeObsoleteHooks()
         }
