@@ -1,5 +1,6 @@
 package io.github.buffcow.betteroutlook.hook
 
+import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.logDebug
 import io.github.buffcow.betteroutlook.logError
 import java.lang.reflect.Method
@@ -15,6 +16,7 @@ import java.lang.reflect.Modifier
 internal class InboxAdsHook(
     private val classLoader: ClassLoader,
     private val hooks: HookRegistry,
+    private val settings: FeatureSettings,
 ) : HookInstaller() {
 
     override fun install() {
@@ -50,7 +52,9 @@ internal class InboxAdsHook(
         runCatching {
             val target = candidates.singleOrNull(matches)
                 ?: error("Expected a unique inbox ad $label method")
-            val handle = hooks.intercept("inbox.ads.$label", target) { false }
+            val handle = hooks.intercept("inbox.ads.$label", target) { chain ->
+                if (settings.blockAds) false else chain.proceed()
+            }
             logDebug("Installed inbox ad $label hook on ${handle.executable}")
         }.onFailure {
             logError("Failed to install inbox ad $label hook", it)

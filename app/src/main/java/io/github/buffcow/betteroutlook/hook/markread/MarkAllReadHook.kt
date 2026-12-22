@@ -7,6 +7,7 @@ import android.view.Menu
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.hook.HookInstaller
 import io.github.buffcow.betteroutlook.hook.HookRegistry
+import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.logDebug
 import io.github.buffcow.betteroutlook.logError
 import java.lang.reflect.Method
@@ -21,6 +22,7 @@ import java.lang.reflect.Method
 internal class MarkAllReadHook(
     private val loader: ClassLoader,
     private val hooks: HookRegistry,
+    private val settings: FeatureSettings,
 ) : HookInstaller() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var toolbar: MailToolbar
@@ -38,7 +40,7 @@ internal class MarkAllReadHook(
 
     override fun install() {
         dialog = MarkReadDialog(loader, ::scheduleRefresh)
-        toolbar = MailToolbar(loader, dialog)
+        toolbar = MailToolbar(loader, dialog, settings)
         bindList()
         observeMail()
         installActions()
@@ -132,11 +134,16 @@ internal class MarkAllReadHook(
         }
     }
 
+    fun onSettingChanged() {
+        if (!settings.markAllRead && ::dialog.isInitialized) dialog.dismissAll()
+        scheduleRefresh()
+    }
+
     // Hx can deliver several notifications for one operation from a background thread.
     @Synchronized
     private fun scheduleRefresh() {
         with(main) {
-            if (!stopped && !hasCallbacks(refresh)) post(refresh)
+            if (!stopped && ::toolbar.isInitialized && !hasCallbacks(refresh)) post(refresh)
         }
     }
 

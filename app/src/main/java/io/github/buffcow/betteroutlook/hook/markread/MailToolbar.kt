@@ -8,6 +8,7 @@ import android.view.MenuItem
 import io.github.buffcow.betteroutlook.extension.findField
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
+import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.logError
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -19,7 +20,11 @@ import java.util.WeakHashMap
  * Email: 42611305+buffcow@users.noreply.github.com
  * <p>Create on 2026/12/19 17:55</p>
  */
-internal class MailToolbar(private val loader: ClassLoader, private val dialog: MarkReadDialog) {
+internal class MailToolbar(
+    private val loader: ClassLoader,
+    private val dialog: MarkReadDialog,
+    private val settings: FeatureSettings,
+) {
     private val hostType = loader.loadClass(
         "com.microsoft.office.outlook.ui.mail.conversation.contribution.actions." +
                 "ConversationListToolbarMenuItemContributionHost"
@@ -73,6 +78,7 @@ internal class MailToolbar(private val loader: ClassLoader, private val dialog: 
         item: MenuItem? = null,
         actions: MutableList<Any>? = null,
     ): Any {
+        settings.attach(context)
         val task = taskId.invokeUnwrapped(navigation.invokeUnwrapped(host)) as Int
         val entry = constructor.newInstance(icon, context.getString(label), target, true)
         buttons[host] = Button(task, entry, item, actions)
@@ -132,6 +138,10 @@ internal class MailToolbar(private val loader: ClassLoader, private val dialog: 
 
     private fun update(host: Any, open: Boolean = false) {
         val button = buttons[host] ?: return
+        if (!settings.markAllRead) {
+            button.setVisible(false)
+            return
+        }
         val confirm = runCatching {
             val ui = value.invokeUnwrapped(uiState.invokeUnwrapped(host)) ?: return@runCatching null
             val model = viewModel.get(host) ?: return@runCatching null

@@ -9,10 +9,11 @@ original APK untouched.
 
 ## Features
 
-| Feature               | Description                                                                                                            | Minimum Xposed API |
-|-----------------------|------------------------------------------------------------------------------------------------------------------------|:------------------:|
-| **Inbox ad blocking** | Blocks ad requests and removes ad rows and placeholders from the regular inbox and the **Focused** and **Other** tabs. |        101         |
-| **Mark all as read**  | The toolbar button appears only when the folder has unread mail. Tap it to open Outlook’s confirmation dialog.         |        101         |
+| Feature                    | Description                                                                                                            | Minimum Xposed API |
+|----------------------------|------------------------------------------------------------------------------------------------------------------------|:------------------:|
+| **Inbox ad blocking**      | Blocks ad requests and removes ad rows and placeholders from the regular inbox and the **Focused** and **Other** tabs. |        101         |
+| **Mark all as read**       | The toolbar button appears only when the folder has unread mail. Tap it to open Outlook’s confirmation dialog.         |        101         |
+| **BetterOutlook settings** | Open **Settings → More → BetterOutlook** to switch either feature on or off using Outlook’s native controls.           |        101         |
 
 Marking a folder as read affects the entire folder, including **Focused** and **Other** and messages that haven’t been
 downloaded. In the unified inbox, it applies to all accounts. Outlook can’t undo this action.
@@ -26,8 +27,8 @@ downloaded. In the unified inbox, it applies to all accounts. Outlook can’t un
 | Outlook   | `com.microsoft.office.outlook` |
 
 On **Xposed API 101**, restart Outlook after each module update. On **API 102 or later**, BetterOutlook reloads automatically when
-you install an update. Restart Outlook once if you’re upgrading from a version without hot reload or if the toolbar’s **Mark all
-as read** confirmation was open during the update.
+you install an update. Restart Outlook once if you’re upgrading from a version without hot reload or if Outlook’s settings
+screen or the toolbar’s **Mark all as read** confirmation was open during the update.
 
 The hooks are based on static analysis of Outlook **5.2648.2** (build **82648023**). Device verification is pending. Outlook
 updates may change the internal methods the module uses.
@@ -36,7 +37,11 @@ updates may change the internal methods the module uses.
 
 1. Install the BetterOutlook APK. You can [build it from source](#build-from-source).
 2. Enable **BetterOutlook** in LSPosed and confirm that **Microsoft Outlook** is selected in its scope.
-3. Force stop Outlook, then reopen it. The module works automatically and has no separate settings screen.
+3. Force stop Outlook, then reopen it. Both features are on by default.
+
+In Outlook, open **Settings → More → BetterOutlook**. Changes are saved immediately for all accounts on this device.
+The toolbar button updates when you change its switch. Ad blocking applies the next time Outlook checks or requests an ad.
+Clearing Outlook’s app data resets both switches.
 
 To restore the original behavior, disable the module in LSPosed and restart Outlook.
 

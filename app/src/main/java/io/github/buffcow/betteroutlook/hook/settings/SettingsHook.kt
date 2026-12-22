@@ -1,0 +1,123 @@
+package io.github.buffcow.betteroutlook.hook.settings
+
+import android.app.Activity
+import io.github.buffcow.betteroutlook.extension.findMethod
+import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
+import io.github.buffcow.betteroutlook.hook.HookInstaller
+import io.github.buffcow.betteroutlook.hook.HookRegistry
+import io.github.buffcow.betteroutlook.hook.OutlookCompose
+import io.github.buffcow.betteroutlook.logDebug
+import io.github.buffcow.betteroutlook.logError
+import java.util.WeakHashMap
+
+/**
+ * Adds a native More entry to the root settings list and handles clicks only on that entry.
+ *
+ * @author qingyu
+ * Email: 42611305+buffcow@users.noreply.github.com
+ * <p>Create on 2026/12/21 17:39</p>
+ */
+internal class SettingsHook(
+    private val loader: ClassLoader,
+    private val hooks: HookRegistry,
+    private val settings: FeatureSettings,
+    private val refreshToolbar: () -> Unit,
+) : HookInstaller() {
+    private val entries = WeakHashMap<Activity, Any>()
+    private var stopped = false
+
+    override fun install() = with(loader) {
+        val click = loadClass("${PACKAGE}ui.SettingsListLayoutKt")
+            .findMethod($$"SettingsListLayout$lambda$2$0$0$1$7$0", 2)
+        val compose = OutlookCompose(loader, click.returnType)
+        val dialog = NativeSettingsDialog(loader, compose, settings, refreshToolbar)
+        val destroy = loadClass("com.microsoft.office.outlook.ui.settings.SettingsActivityV2")
+            .findMethod("onMAMDestroy")
+        val localActivity = loadClass("${PACKAGE}hosts.SettingsHostKt")
+            .findMethod($$"access$getLocalActivity", 2)
+        val list = loadClass("${PACKAGE}componenthelpers.ComponentManager")
+            .findMethod("getComponentList", 5)
+        val root = list.parameterTypes[0].getField("SETTINGS")
+        val constructor = loadClass("${PACKAGE}SettingComponent")
+            .constructors.single { it.parameterCount == 20 }
+        val parameters = constructor.parameterTypes
+        val more = parameters[0].getField("MORE")
+        val drawIcon = loadClass("${PACKAGE}ui.SettingsListItemKt").declaredMethods.singleOrNull { method ->
+            with(method) { name.startsWith("SettingsListItemIcon-") && parameterCount == 9 }
+        }?.apply { isAccessible = true }
+
+        fun newEntry(owner: Activity): Any {
+            val drawable = with(owner) {
+                resources.getIdentifier("ic_fluent_options_24_regular", "drawable", packageName)
+            }
+            val title = compose.function(parameters[1]) { "BetterOutlook" }
+            val icon = if (drawable == 0 || drawIcon == null) null else compose.callback(parameters[8]) { args ->
+                // Match the Help entry's default icon size and theme tint.
+                drawIcon.invokeUnwrapped(null, drawable, null, false, null, null, 0L, args[0], 0, 62)
+            }
+            // Kotlin defaults supply native titleContent from titleString, visibility and styling.
+            // Only category, titleString, icon and the private deepLinkUri are explicit.
+            return constructor.newInstance(
+                more.get(null), title, null, null, null, null, null, null, icon, null, false, null,
+                "io.github.buffcow.betteroutlook/settings", null, null, null, false, null, 0x3EEFC, null
+            )
+        }
+
+        hooks.intercept("settings.destroy", destroy) { chain ->
+            val owner = chain.thisObject as Activity
+            dialog.dismiss(owner)
+            try {
+                chain.proceed()
+            } finally {
+                synchronized(entries) { entries.remove(owner) }
+            }
+        }
+        hooks.intercept("settings.click", click) { chain ->
+            val component = chain.args[1]
+            val owner = synchronized(entries) {
+                entries.entries.firstOrNull { it.value === component }?.key
+            }
+            if (owner == null) {
+                chain.proceed()
+            } else {
+                runCatching { dialog.show(owner) }
+                    .onFailure { logError("Unable to show BetterOutlook settings", it) }
+                compose.unit
+            }
+        }
+
+        // SettingsPane requests this filtered list only when not searching. Leave the cached
+        // components, search index and Outlook navigation graph untouched.
+        hooks.intercept("settings.more", list) { chain ->
+            val result = chain.proceed()
+            if (chain.args[0] !== root.get(null) || result !is List<*>) return@intercept result
+            runCatching {
+                val owner = localActivity.invokeUnwrapped(null, chain.args[2], 0) as? Activity
+                    ?: return@runCatching result
+                if (!destroy.declaringClass.isInstance(owner) || owner.isDestroyed) return@runCatching result
+                val entry = synchronized(entries) {
+                    if (stopped) return@runCatching result
+                    entries.getOrPut(owner) { newEntry(owner) }
+                }
+                // SettingsListLayout groups by category, preserving order within each group.
+                if (result.any { it === entry }) result else result + entry
+            }.getOrElse {
+                logError("Unable to add BetterOutlook to More", it)
+                result
+            }
+        }
+        logDebug("Installed BetterOutlook settings entry")
+    }
+
+    // The screen remembers our title callback even after the dialog closes. Do not allow a new
+    // entry between the reload check and stopping the other hooks, or stop either one on refusal.
+    fun stopIfIdle(stopOthers: () -> Boolean): Boolean = synchronized(entries) {
+        if (entries.isNotEmpty() || !stopOthers()) return@synchronized false
+        stopped = true
+        true
+    }
+
+    private companion object {
+        const val PACKAGE = "com.microsoft.office.outlook.settingsui.compose."
+    }
+}

@@ -88,7 +88,7 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
             if (fragment in dialogs) return@open
             val scope = if (merged) all.newInstance(type) else single.newInstance(id)
             val root = requireNotNull(owner.findViewById<ViewGroup>(android.R.id.content))
-            val host = prompt.createHost(owner)
+            val host = prompt.compose.createHost(owner)
             synchronized(dialogs) {
                 check(!stopped && fragment !in dialogs)
                 dialogs[fragment] = host
@@ -137,11 +137,16 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
         return lookup?.invoke()
     }
 
+    // Settings may be open in another window while a toolbar confirmation is pending.
+    fun dismissAll() {
+        dialogs.toMap().forEach { (fragment, host) -> dismiss(fragment, host) }
+    }
+
     private fun dismiss(fragment: Any, host: View): Boolean {
         if (dialogs[fragment] !== host) return false
         try {
             (host.parent as? ViewGroup)?.removeView(host)
-            prompt.dispose(host)
+            prompt.compose.dispose(host)
         } catch (error: Throwable) {
             logError("Unable to dispose the mark-read confirmation", error)
         } finally {
