@@ -51,8 +51,12 @@ BetterOutlook 从日常阅读和管理邮件的细节入手，让收发邮件更
 | LSPosed | 支持现代 Xposed API 101 及以上版本 |
 | Outlook | `com.microsoft.office.outlook`     |
 
-使用 **Xposed API 101** 时，每次更新模块后都需要重启 Outlook。**API 102 及以上版本**支持自动热重载，覆盖安装新版模块即可。
-如果从不支持热重载的旧版升级，或更新时仍显示 Outlook 设置页、翻译栏或「一键全部已读」确认弹窗，请重启一次 Outlook。
+BetterOutlook 跟随 Outlook 的语言设置。默认英文文案位于 `res/values/strings.xml`，中文文案位于 `res/values-zh/strings.xml`。
+热重载成功后，新打开的界面会读取新版模块 APK 内的文案。
+
+使用 **Xposed API 101** 时，每次更新模块后都需要重启 Outlook。**API 102 及以上版本**支持自动热重载。
+覆盖安装前，请退出 Outlook 设置页，关闭带翻译栏的邮件和「一键全部已读」确认弹窗，并等待翻译请求结束。
+如果模块拒绝了本次热重载，或旧版不支持热重载，请重启一次 Outlook。
 
 当前适配基于 Outlook **5.2648.2**（版本代码 **82648023**）的 APK 静态分析，尚待真机验证。Outlook 更新后，内部方法可能发生变化。
 

@@ -49,7 +49,10 @@ class MainModule : XposedModule() {
         // Keep the active generation until Outlook's confirmation callbacks have been released.
         val settings = settingsHook ?: return false
         val translation = translationHook ?: return false
-        if (!settings.stopIfIdle { translation.stopIfIdle { markAllReadHook?.stop() != false } }) return false
+        if (!settings.stopIfIdle { translation.stopIfIdle { markAllReadHook?.stop() != false } }) {
+            logDebug("Hot reload declined: settings, translation or mark-read confirmation is still active")
+            return false
+        }
         translationHook = null
         settingsHook = null
         markAllReadHook = null

@@ -22,9 +22,11 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.translation.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig
 import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig.Engine
+import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import kotlin.math.roundToInt
 
@@ -41,12 +43,12 @@ internal class TranslationSettingsDialog(
     private val settings: FeatureSettings,
     private val refresh: () -> Unit,
 ) {
-    private val chinese = owner.resources.configuration.locales[0]?.language == "zh"
+    private val strings = ModuleResources.from(owner)
     private val saved = settings.translationConfig(Engine.OPEN_AI)
     private val savedMicrosoft = settings.translationConfig(Engine.MICROSOFT)
     private var selectedEngine = settings.translationEngine
     private val enabled = Switch(owner).apply {
-        text = label("启用邮件翻译", "Enable translation")
+        text = strings[R.string.translation_enable]
         textSize = 16f
         minimumHeight = dp(52)
         isChecked = settings.translationEnabled
@@ -56,7 +58,7 @@ internal class TranslationSettingsDialog(
         orientation = LinearLayout.VERTICAL
         setPadding(dp(24), 0, dp(24), dp(4))
         addView(TextView(owner).apply {
-            text = label("默认翻译引擎", "Default translator")
+            text = strings[R.string.translation_default_engine]
             textSize = 14f
         })
     }
@@ -64,7 +66,7 @@ internal class TranslationSettingsDialog(
         Engine.entries.forEach { engine ->
             addView(RadioButton(owner).apply {
                 id = View.generateViewId()
-                text = engine.title(chinese)
+                text = strings[engine.title]
                 textSize = 15f
                 minimumHeight = dp(44)
                 tag = engine
@@ -73,7 +75,7 @@ internal class TranslationSettingsDialog(
         }
     }
     private val bilingual = Switch(owner).apply {
-        text = label("默认双语对照", "Show both languages by default")
+        text = strings[R.string.translation_default_bilingual]
         textSize = 15f
         minimumHeight = dp(48)
         isChecked = settings.bilingual
@@ -81,22 +83,22 @@ internal class TranslationSettingsDialog(
     private val aiForm = LinearLayout(owner).apply { orientation = LinearLayout.VERTICAL }
     private val microsoftForm = LinearLayout(owner).apply { orientation = LinearLayout.VERTICAL }
     private val address = field(
-        EditText(owner), label("API 地址", "API URL"), "https://api.openai.com/v1", InputType.TYPE_TEXT_VARIATION_URI
+        EditText(owner), strings[R.string.translation_api_url], strings[R.string.translation_api_url_example],
+        InputType.TYPE_TEXT_VARIATION_URI,
     ).apply { setText(saved?.address.orEmpty()) }
     private val key = field(
-        EditText(owner), "API Key",
-        if (saved == null) label("输入密钥", "Enter API key")
-        else label("地址不变时留空沿用已保存的密钥", "Leave blank to keep the key for this URL"),
+        EditText(owner), strings[R.string.translation_api_key],
+        strings[if (saved == null) R.string.translation_api_key_hint else R.string.translation_api_key_saved],
         InputType.TYPE_TEXT_VARIATION_PASSWORD,
     ).apply { transformationMethod = PasswordTransformationMethod.getInstance() }
     private val dropdown = ImageButton(owner, null, android.R.attr.borderlessButtonStyle).apply {
-        contentDescription = label("选择模型", "Choose a model")
+        contentDescription = strings[R.string.translation_choose_model]
         val icon = owner.outlookResourceId("ic_fluent_chevron_down_20_regular", "drawable")
         setImageResource(if (icon == 0) android.R.drawable.arrow_down_float else icon)
         imageTintList = key.textColors
     }
     private val model: AutoCompleteTextView = field(
-        AutoCompleteTextView(owner), label("模型", "Model"), label("选择或输入模型 ID", "Choose or type a model ID")
+        AutoCompleteTextView(owner), strings[R.string.translation_model], strings[R.string.translation_model_hint],
     ).apply {
         threshold = 1
         setText(saved?.model.orEmpty(), false)
@@ -107,14 +109,12 @@ internal class TranslationSettingsDialog(
         aiForm.addView(this)
     }
     private val microsoftKey = field(
-        EditText(owner), label("Azure 翻译密钥", "Azure Translator key"),
-        if (savedMicrosoft == null) label("输入订阅密钥", "Enter subscription key")
-        else label("留空沿用已保存的密钥", "Leave blank to keep the saved key"),
+        EditText(owner), strings[R.string.translation_azure_key],
+        strings[if (savedMicrosoft == null) R.string.translation_azure_key_hint else R.string.translation_azure_key_saved],
         InputType.TYPE_TEXT_VARIATION_PASSWORD, microsoftForm,
     ).apply { transformationMethod = PasswordTransformationMethod.getInstance() }
     private val region = field(
-        EditText(owner), label("Azure 区域", "Azure region"),
-        label("如 eastasia，全局资源留空", "e.g. eastasia, blank for global"),
+        EditText(owner), strings[R.string.translation_azure_region], strings[R.string.translation_azure_region_hint],
         container = microsoftForm,
     ).apply { setText(savedMicrosoft?.region.orEmpty()) }
     private val notice = TextView(owner).apply { textSize = 13f }
@@ -123,7 +123,7 @@ internal class TranslationSettingsDialog(
         setPadding(0, dp(6), 0, dp(6))
     }
     private val test = Button(owner, null, android.R.attr.borderlessButtonStyle).apply {
-        text = label("测试连接", "Test connection")
+        text = strings[R.string.translation_test]
         isAllCaps = false
         setOnClickListener { submit(testOnly = true) }
     }
@@ -190,11 +190,11 @@ internal class TranslationSettingsDialog(
         }
         val content = ScrollView(owner).apply { addView(page, MATCH_PARENT, WRAP_CONTENT) }
         dialog = AlertDialog.Builder(owner)
-            .setTitle(label("邮件翻译", "Message translation"))
+            .setTitle(strings[R.string.settings_translation])
             .setView(content)
-            .setPositiveButton(label("保存", "Save"), null)
+            .setPositiveButton(strings[R.string.translation_save], null)
             .setNegativeButton(android.R.string.cancel, null)
-            .setNeutralButton(label("清除此引擎", "Clear engine"), null)
+            .setNeutralButton(strings[R.string.translation_clear_engine], null)
             .create()
         with(dialog) {
             window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -222,16 +222,10 @@ internal class TranslationSettingsDialog(
         form.visibility = if (enabled.isChecked) View.VISIBLE else View.GONE
         aiForm.visibility = if (ai) View.VISIBLE else View.GONE
         microsoftForm.visibility = if (ai) View.GONE else View.VISIBLE
-        val provider = if (ai) {
-            label("选择模型时会向此地址请求列表。", "Choosing a model requests the model list. ")
-        } else {
-            label("区域资源或多服务资源需填写区域代码。", "Enter the region for regional or multi-service resources. ")
+        notice.text = with(strings) {
+            val provider = if (ai) R.string.translation_ai_notice else R.string.translation_azure_notice
+            getString(R.string.translation_notice, get(provider))
         }
-        notice.text = provider + label(
-            "每次只保存当前引擎，所有账号共用。翻译会向所选服务发送邮件正文，测试只发送示例短句，可能产生费用。",
-            "Save each engine separately for all accounts. The selected provider receives message text for translation " +
-                    "or a sample for testing. Charges may apply."
-        )
         if (dialog.isShowing) updateClearButton()
     }
 
@@ -265,19 +259,19 @@ internal class TranslationSettingsDialog(
         val url = address.text.toString().trim()
         val secret = key.text.toString().trim()
         if (url.isEmpty() || (secret.isEmpty() && saved == null)) {
-            modelStatus.text = label("请先填写地址和密钥，也可手动输入模型", "Enter the URL and key, or type a model ID")
+            modelStatus.text = strings[R.string.translation_models_credentials]
             return
         }
-        modelStatus.text = label("正在获取模型…", "Loading models…")
+        modelStatus.text = strings[R.string.translation_models_loading]
         val initial = model.text.toString()
         discovery = settings.translationClient.submit({ models(url, secret, saved) }) loaded@{ result ->
             discovery = null
             if (!dialog.isShowing || owner.run { isDestroyed || isFinishing }) return@loaded
             choices = result.getOrDefault(emptyList())
             if (choices.isEmpty()) {
-                val reason = result.exceptionOrNull()?.let { TranslationClient.failure(it).description(chinese) }
-                    ?: label("未找到可用模型", "No models found")
-                modelStatus.text = reason + label("，可手动输入模型 ID", ". Type a model ID manually.")
+                val reason = result.exceptionOrNull()?.let { TranslationClient.failure(it).description(strings) }
+                    ?: strings[R.string.translation_models_empty]
+                modelStatus.text = strings.getString(R.string.translation_models_manual, reason)
             } else {
                 modelStatus.text = ""
                 if (model.run { hasFocus() && text.toString() == initial }) openDropdown()
@@ -309,7 +303,7 @@ internal class TranslationSettingsDialog(
         val secret = (if (engine == Engine.OPEN_AI) key else microsoftKey).text.toString().trim()
         val showBoth = bilingual.isChecked
         setBusy(true)
-        status.text = if (testOnly) label("正在测试连接…", "Testing connection…") else label("正在保存…", "Saving…")
+        status.text = strings[if (testOnly) R.string.translation_testing else R.string.translation_saving]
         task = settings.translationClient.submit({
             val config = when (engine) {
                 Engine.OPEN_AI -> TranslationConfig.fromInput(url, id, secret, saved)
@@ -324,14 +318,14 @@ internal class TranslationSettingsDialog(
             result.fold(
                 onSuccess = { config ->
                     if (testOnly) {
-                        status.text = label("连接成功，译文格式正常", "Connected. Translation response verified.")
+                        status.text = strings[R.string.translation_test_success]
                     } else {
                         settings.saveTranslation(config, showBoth)
                         refresh()
                         dialog.dismiss()
                     }
                 },
-                onFailure = { status.text = TranslationClient.failure(it).description(chinese) },
+                onFailure = { status.text = TranslationClient.failure(it).description(strings) },
             )
         }
     }
@@ -385,8 +379,6 @@ internal class TranslationSettingsDialog(
         }
         return input
     }
-
-    private fun label(zh: String, en: String) = if (chinese) zh else en
 
     private fun dp(value: Int) = (owner.resources.displayMetrics.density * value).roundToInt()
 }

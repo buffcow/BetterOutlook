@@ -2,4 +2,79 @@
 <resources>
     <string name="app_name">BetterOutlook</string>
     <string name="xposed_description">Make Outlook better. A lightweight LSPosed module for Outlook on Android.</string>
+
+    <string name="settings_close">Close</string>
+    <string name="settings_block_ads">Block inbox ads</string>
+    <string name="settings_mark_all_read">Mark all as read</string>
+    <string name="settings_spam_unread_only">Show only unread count for Junk Email</string>
+    <string name="settings_prefer_mark_read">Prefer Mark as Read for mixed selections</string>
+    <string name="settings_translation">Message translation</string>
+
+    <string name="translation_enable">Enable translation</string>
+    <string name="translation_default_engine">Default translator</string>
+    <string name="translation_engine_ai">Custom AI (OpenAI compatible)</string>
+    <string name="translation_engine_microsoft">Microsoft Translator (Azure)</string>
+    <string name="translation_default_bilingual">Show both languages by default</string>
+    <string name="translation_api_url">API URL</string>
+    <string name="translation_api_url_example" translatable="false">https://api.openai.com/v1</string>
+    <string name="translation_api_key" translatable="false">API Key</string>
+    <string name="translation_api_key_hint">Enter API key</string>
+    <string name="translation_api_key_saved">Leave blank to keep the key for this URL</string>
+    <string name="translation_choose_model">Choose a model</string>
+    <string name="translation_model">Model</string>
+    <string name="translation_model_hint">Choose or type a model ID</string>
+    <string name="translation_azure_key">Azure Translator key</string>
+    <string name="translation_azure_key_hint">Enter subscription key</string>
+    <string name="translation_azure_key_saved">Leave blank to keep the saved key</string>
+    <string name="translation_azure_region">Azure region</string>
+    <string name="translation_azure_region_hint">e.g. eastasia, blank for global</string>
+    <string name="translation_test">Test connection</string>
+    <string name="translation_save">Save</string>
+    <string name="translation_clear_engine">Clear engine</string>
+    <string name="translation_ai_notice">Choosing a model requests the model list.</string>
+    <string name="translation_azure_notice">Enter the region for regional or multi-service resources.</string>
+    <string name="translation_notice">%1$s Save each engine separately for all accounts. The selected provider receives message text for translation or a sample for testing. Charges may apply.</string>
+    <string name="translation_models_credentials">Enter the URL and key, or type a model ID</string>
+    <string name="translation_models_loading">Loading models…</string>
+    <string name="translation_models_empty">No models found</string>
+    <string name="translation_models_manual">%1$s. Type a model ID manually.</string>
+    <string name="translation_testing">Testing connection…</string>
+    <string name="translation_saving">Saving…</string>
+    <string name="translation_test_success">Connected. Translation response verified.</string>
+
+    <string name="translation_options">Translation options</string>
+    <string name="translation_short_ai">AI</string>
+    <string name="translation_short_microsoft">Microsoft</string>
+    <string name="translation_simplified_chinese">Simplified Chinese</string>
+    <string name="translation_show_original">Show original</string>
+    <string name="translation_translate">Translate</string>
+    <string name="translation_bar_title">%1$s · %2$s</string>
+    <string name="translation_bar_description">%1$s, %2$s</string>
+    <string name="translation_engine_unconfigured">%1$s · Not set up</string>
+    <string name="translation_only">Translation only</string>
+    <string name="translation_bilingual">Bilingual</string>
+    <string name="translation_loading">Translating…</string>
+    <string name="translation_cancel">Cancel</string>
+    <string name="translation_retry">Retry</string>
+
+    <string name="translation_error_too_long">Message too long to send</string>
+    <string name="translation_error_empty">No translatable text</string>
+    <string name="translation_error_key_for_url">Enter an API key for this address</string>
+    <string name="translation_error_model">Enter a model name</string>
+    <string name="translation_error_region">Enter an Azure region code</string>
+    <string name="translation_error_azure_key">Enter a Microsoft Translator key</string>
+    <string name="translation_error_key_format">Check the API key format</string>
+    <string name="translation_error_url">Enter an HTTPS URL without query parameters</string>
+    <string name="translation_error_key_unavailable">Re-enter the API key</string>
+    <string name="translation_error_truncated">Model output was truncated</string>
+    <string name="translation_error_azure_auth">Check the Azure key, region and permissions</string>
+    <string name="translation_error_auth">Check the API key and permissions</string>
+    <string name="translation_error_endpoint">Check the API URL and model</string>
+    <string name="translation_error_quota">Rate limit or quota exceeded</string>
+    <string name="translation_error_http">Request failed (HTTP %1$d)</string>
+    <string name="translation_error_response">Unexpected service response</string>
+    <string name="translation_error_timeout">Request timed out</string>
+    <string name="translation_error_tls">TLS connection failed</string>
+    <string name="translation_error_network">Check your network and API URL</string>
+    <string name="translation_error_request">Request failed. Try again.</string>
 </resources>

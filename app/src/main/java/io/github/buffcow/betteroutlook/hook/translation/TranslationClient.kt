@@ -10,6 +10,9 @@ package io.github.buffcow.betteroutlook.hook.translation
 
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.StringRes
+import io.github.buffcow.betteroutlook.R
+import io.github.buffcow.betteroutlook.resource.ModuleResources
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -21,8 +24,8 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
 import kotlin.concurrent.thread
 
-internal class TranslationFailure(private val zh: String, private val en: String) : Exception() {
-    fun description(chinese: Boolean) = if (chinese) zh else en
+internal class TranslationFailure(@StringRes private val messageId: Int, private vararg val args: Any) : Exception() {
+    fun description(strings: ModuleResources) = strings.getString(messageId, *args)
 }
 
 internal class TranslationClient {
@@ -143,7 +146,7 @@ internal class TranslationClient {
                 val response = request(config.endpoint, key, body.toString().toByteArray())
                 val choice = JSONObject(response).getJSONArray("choices").getJSONObject(0)
                 if (choice.optString("finish_reason") == "length") {
-                    throw TranslationFailure("模型输出被截断", "Model output was truncated")
+                    throw TranslationFailure(R.string.translation_error_truncated)
                 }
                 val content = choice.getJSONObject("message").get("content") as? String ?: throw invalid()
                 val result = JSONObject(
@@ -220,12 +223,12 @@ internal class TranslationClient {
 
         private fun httpError(code: Int, microsoft: Boolean) = when {
             microsoft && (code == 401 || code == 403) ->
-                TranslationFailure("请检查 Azure 密钥、区域和权限", "Check the Azure key, region and permissions")
+                TranslationFailure(R.string.translation_error_azure_auth)
 
-            code == 401 || code == 403 -> TranslationFailure("请检查 API Key 和访问权限", "Check the API key and permissions")
-            code == 404 && !microsoft -> TranslationFailure("请检查 API 地址和模型", "Check the API URL and model")
-            code == 429 -> TranslationFailure("已限流或额度不足", "Rate limit or quota exceeded")
-            else -> TranslationFailure("请求失败（HTTP $code）", "Request failed (HTTP $code)")
+            code == 401 || code == 403 -> TranslationFailure(R.string.translation_error_auth)
+            code == 404 && !microsoft -> TranslationFailure(R.string.translation_error_endpoint)
+            code == 429 -> TranslationFailure(R.string.translation_error_quota)
+            else -> TranslationFailure(R.string.translation_error_http, code)
         }
     }
 
@@ -235,15 +238,15 @@ internal class TranslationClient {
                 "Use adjacent values for context. Preserve names, URLs, numbers and codes. " +
                 "Return only a JSON object with exactly the same keys and non-empty string values. No HTML or Markdown."
 
-        private fun invalid() = TranslationFailure("服务返回格式不符", "Unexpected service response")
+        private fun invalid() = TranslationFailure(R.string.translation_error_response)
 
         fun failure(error: Throwable): TranslationFailure = when (error) {
             is TranslationFailure -> error
             is JSONException -> invalid()
-            is SocketTimeoutException -> TranslationFailure("请求超时", "Request timed out")
-            is SSLException -> TranslationFailure("无法建立安全连接", "TLS connection failed")
-            is IOException -> TranslationFailure("请检查网络和 API 地址", "Check your network and API URL")
-            else -> TranslationFailure("请求失败，请重试", "Request failed. Try again.")
+            is SocketTimeoutException -> TranslationFailure(R.string.translation_error_timeout)
+            is SSLException -> TranslationFailure(R.string.translation_error_tls)
+            is IOException -> TranslationFailure(R.string.translation_error_network)
+            else -> TranslationFailure(R.string.translation_error_request)
         }
     }
 }

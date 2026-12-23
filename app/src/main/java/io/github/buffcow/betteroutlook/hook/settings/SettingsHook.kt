@@ -1,6 +1,7 @@
 package io.github.buffcow.betteroutlook.hook.settings
 
 import android.app.Activity
+import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.HookInstaller
@@ -8,6 +9,7 @@ import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.OutlookCompose
 import io.github.buffcow.betteroutlook.logDebug
 import io.github.buffcow.betteroutlook.logError
+import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import java.util.WeakHashMap
 
@@ -51,7 +53,8 @@ internal class SettingsHook(
 
         fun newEntry(owner: Activity): Any {
             val drawable = owner.outlookResourceId("ic_fluent_options_24_regular", "drawable")
-            val title = compose.function(parameters[1]) { "BetterOutlook" }
+            val name = ModuleResources.from(owner)[R.string.app_name]
+            val title = compose.function(parameters[1]) { name }
             val icon = if (drawable == 0 || drawIcon == null) null else compose.callback(parameters[8]) { args ->
                 // Match the Help entry's default icon size and theme tint.
                 drawIcon.invokeUnwrapped(null, drawable, null, false, null, null, 0L, args[0], 0, 62)

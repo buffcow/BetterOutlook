@@ -13,7 +13,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
+import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig.Engine
+import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import kotlin.math.roundToInt
 
@@ -25,7 +27,7 @@ import kotlin.math.roundToInt
  * <p>Create on 2026/12/23 15:14</p>
  */
 internal class TranslationBar(context: Context) : LinearLayout(context) {
-    private val chinese = resources.configuration.locales[0]?.language == "zh"
+    private val strings = ModuleResources.from(context)
     private val accent = context.outlookResourceId("brand_foreground_1", "color").takeIf { it != 0 }
         ?.let { context.getColor(it) } ?: TextView(context).currentTextColor
     private val label = textView("TextAppearance.Outlook.Body2")
@@ -34,7 +36,7 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         setPaddingRelative(dp(12), 0, 0, 0)
     }
     private val options = ImageButton(context, null, android.R.attr.borderlessButtonStyle).apply {
-        contentDescription = if (chinese) "翻译选项" else "Translation options"
+        contentDescription = strings[R.string.translation_options]
         val icon = context.outlookResourceId("ic_fluent_more_horizontal_24_regular", "drawable")
         setImageResource(if (icon == 0) android.R.drawable.ic_menu_more else icon)
         imageTintList = ColorStateList.valueOf(accent)
@@ -69,15 +71,11 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
 
     fun display(engine: Engine, bilingual: Boolean, translated: Boolean) {
-        val name = when (engine) {
-            Engine.OPEN_AI -> if (chinese) "AI 翻译" else "AI"
-            Engine.MICROSOFT -> if (chinese) "微软翻译" else "Microsoft"
+        with(strings) {
+            val mode = if (bilingual) R.string.translation_bilingual else R.string.translation_simplified_chinese
+            val button = if (translated) R.string.translation_show_original else R.string.translation_translate
+            show(getString(R.string.translation_bar_title, get(engine.shortTitle), get(mode)), get(button))
         }
-        val mode = if (bilingual) bilingualLabel() else if (chinese) "简体中文" else "Simplified Chinese"
-        val button = if (translated) {
-            if (chinese) "查看原文" else "Show original"
-        } else if (chinese) "翻译" else "Translate"
-        show("$name · $mode", button)
     }
 
     fun onOptions(open: () -> Unit) = options.setOnClickListener { open() }
@@ -95,8 +93,11 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
                 setGroupDividerEnabled(true)
                 Engine.entries.forEach { item ->
                     val available = configured(item)
-                    val suffix = if (available) "" else if (chinese) " · 未配置" else " · Not set up"
-                    add(1, Menu.NONE, Menu.NONE, item.title(chinese) + suffix).apply {
+                    val title = with(strings) {
+                        val name = get(item.title)
+                        if (available) name else getString(R.string.translation_engine_unconfigured, name)
+                    }
+                    add(1, Menu.NONE, Menu.NONE, title).apply {
                         isEnabled = available
                         isChecked = item == engine
                         setOnMenuItemClickListener {
@@ -106,14 +107,14 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
                     }
                 }
                 setGroupCheckable(1, true, true)
-                add(2, Menu.NONE, Menu.NONE, if (chinese) "仅译文" else "Translation only").apply {
+                add(2, Menu.NONE, Menu.NONE, strings[R.string.translation_only]).apply {
                     isChecked = !bilingual
                     setOnMenuItemClickListener {
                         selectMode(false)
                         true
                     }
                 }
-                add(2, Menu.NONE, Menu.NONE, bilingualLabel()).apply {
+                add(2, Menu.NONE, Menu.NONE, strings[R.string.translation_bilingual]).apply {
                     isChecked = bilingual
                     setOnMenuItemClickListener {
                         selectMode(true)
@@ -133,20 +134,18 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         setOnClickListener(null)
     }
 
-    private fun bilingualLabel() = if (chinese) "双语对照" else "Bilingual"
-
     fun loading() {
-        show(if (chinese) "正在翻译…" else "Translating…", if (chinese) "取消" else "Cancel")
+        with(strings) { show(get(R.string.translation_loading), get(R.string.translation_cancel)) }
         options.isEnabled = false
     }
 
-    fun failure(error: TranslationFailure) = show(error.description(chinese), if (chinese) "重试" else "Retry")
+    fun failure(error: TranslationFailure) = show(error.description(strings), strings[R.string.translation_retry])
 
     private fun show(title: String, button: String) {
         options.isEnabled = true
         label.text = title
         action.text = button
-        contentDescription = "$title, $button"
+        contentDescription = strings.getString(R.string.translation_bar_description, title, button)
     }
 
     private fun textView(style: String) = TextView(context).apply {

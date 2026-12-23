@@ -3,10 +3,12 @@ package io.github.buffcow.betteroutlook.hook.settings
 import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
+import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.OutlookCompose
 import io.github.buffcow.betteroutlook.logError
+import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
 
 /**
@@ -97,11 +99,11 @@ internal class NativeSettingsDialog(
             render(host) { }
             return@with
         }
-        val chinese = owner.resources.configuration.locales[0]?.language == "zh"
+        val strings = ModuleResources.from(owner)
         val onDismiss = callback(alert.parameterTypes[0]) {
             if (hosts[owner] === host && owner !in editors) dismiss(owner)
         }
-        val close = button.newInstance(if (chinese) "关闭" else "Close", onDismiss, 0L, false, 12, null)
+        val close = button.newInstance(strings[R.string.settings_close], onDismiss, 0L, false, 12, null)
         val configure = callback(navigation.parameterTypes[1]) {
             if (hosts[owner] === host && owner !in editors) {
                 runCatching {
@@ -124,7 +126,7 @@ internal class NativeSettingsDialog(
         val title = callback(alert.parameterTypes[3]) {
             // Material Text with OutlookAlertDialog's inherited title typography and color.
             text.invokeUnwrapped(
-                null, "BetterOutlook", null, 0L, 0L, null, null, null, 0L, null, null, 0L,
+                null, strings[R.string.app_name], null, 0L, 0L, null, null, null, 0L, null, null, 0L,
                 0, false, 0, 0, null, null, it[0], 0, 0, 0x3FFFE
             )
         }
@@ -148,27 +150,25 @@ internal class NativeSettingsDialog(
 
         val rows = callback(column.parameterTypes[9]) { args ->
             val scope = requireNotNull(args[0])
-            row(scope, if (chinese) "收件箱去广告" else "Block inbox ads", settings.blockAds) { checked ->
+            row(scope, strings[R.string.settings_block_ads], settings.blockAds) { checked ->
                 change { settings.blockAds = checked }
             }
-            row(scope, if (chinese) "一键全部已读" else "Mark all as read", settings.markAllRead) { checked ->
+            row(scope, strings[R.string.settings_mark_all_read], settings.markAllRead) { checked ->
                 change {
                     settings.markAllRead = checked
                     refreshToolbar()
                 }
             }
-            val spamLabel = if (chinese) "垃圾邮件仅显示未读数量" else "Show only unread count for Junk Email"
-            row(scope, spamLabel, settings.spamUnreadOnly) { checked ->
+            row(scope, strings[R.string.settings_spam_unread_only], settings.spamUnreadOnly) { checked ->
                 change {
                     settings.spamUnreadOnly = checked
                     refreshFolders()
                 }
             }
-            val readLabel = if (chinese) "多选时优先标为已读" else "Prefer Mark as Read for mixed selections"
-            row(scope, readLabel, settings.preferMarkRead) { checked ->
+            row(scope, strings[R.string.settings_prefer_mark_read], settings.preferMarkRead) { checked ->
                 change { settings.preferMarkRead = checked }
             }
-            translationRow(scope, owner, if (chinese) "邮件翻译" else "Message translation", configure)
+            translationRow(scope, owner, strings[R.string.settings_translation], configure)
         }
         val body = callback(alert.parameterTypes[5]) {
             // The message slot is a Box. Use the default zero content padding and top arrangement.

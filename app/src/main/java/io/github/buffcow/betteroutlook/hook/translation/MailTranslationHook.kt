@@ -5,6 +5,7 @@ import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.LinearLayout
+import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.HookInstaller
@@ -250,7 +251,7 @@ internal class MailTranslationHook(
             evaluate(script.extract()) { value ->
                 if (value == "-1") return@evaluate rebind()
                 if (value == "-2") {
-                    bar.failure(TranslationFailure("邮件过长，未发送", "Message too long to send"))
+                    bar.failure(TranslationFailure(R.string.translation_error_too_long))
                     return@evaluate
                 }
                 val texts = runCatching {
@@ -258,7 +259,7 @@ internal class MailTranslationHook(
                     List(array.length()) { array.getString(it) }
                 }.getOrNull()
                 if (texts.isNullOrEmpty()) {
-                    bar.failure(TranslationFailure("没有可翻译的文字", "No translatable text"))
+                    bar.failure(TranslationFailure(R.string.translation_error_empty))
                     return@evaluate
                 }
                 val provider = config

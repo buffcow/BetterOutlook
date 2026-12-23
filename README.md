@@ -55,9 +55,13 @@ Long messages may use multiple requests. Tests and translations may incur charge
 | LSPosed   | Modern Xposed API 101 or later |
 | Outlook   | `com.microsoft.office.outlook` |
 
-On **Xposed API 101**, restart Outlook after each module update. On **API 102 or later**, BetterOutlook reloads automatically when
-you install an update. Restart Outlook once if you’re upgrading from a version without hot reload or if Outlook’s settings
-screen, the translation bar or the toolbar’s **Mark all as read** confirmation was open during the update.
+BetterOutlook follows Outlook’s language settings. English strings live in `res/values/strings.xml` and Chinese strings in
+`res/values-zh/strings.xml`. After a successful hot reload, newly opened screens read strings from the updated module APK.
+
+On **Xposed API 101**, restart Outlook after each module update. **API 102 or later** supports automatic hot reload.
+Before installing an update, close Outlook’s settings, messages with a translation bar and any **Mark all as read**
+confirmation. Let pending translation requests finish. If the module declines the reload or the previous version lacks
+hot reload support, restart Outlook once.
 
 The hooks are based on static analysis of Outlook **5.2648.2** (build **82648023**). Device verification is pending. Outlook
 updates may change the internal methods the module uses.

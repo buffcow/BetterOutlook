@@ -4,6 +4,8 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.annotation.StringRes
+import io.github.buffcow.betteroutlook.R
 import java.net.URI
 import java.net.URL
 import java.security.KeyStore
@@ -27,14 +29,9 @@ internal class TranslationConfig private constructor(
     val engine: Engine = Engine.OPEN_AI,
     val region: String = "",
 ) {
-    enum class Engine(val id: String) {
-        OPEN_AI("openai"),
-        MICROSOFT("microsoft");
-
-        fun title(chinese: Boolean) = when (this) {
-            OPEN_AI -> if (chinese) "自定义 AI（OpenAI 兼容）" else "Custom AI (OpenAI compatible)"
-            MICROSOFT -> if (chinese) "微软翻译（Azure）" else "Microsoft Translator (Azure)"
-        }
+    enum class Engine(val id: String, @StringRes val title: Int, @StringRes val shortTitle: Int) {
+        OPEN_AI("openai", R.string.translation_engine_ai, R.string.translation_short_ai),
+        MICROSOFT("microsoft", R.string.translation_engine_microsoft, R.string.translation_short_microsoft),
     }
 
     val endpoint: URL
@@ -112,7 +109,7 @@ internal class TranslationConfig private constructor(
             if (key.isEmpty() && (saved?.engine != Engine.OPEN_AI ||
                         endpoint.toExternalForm() != saved.endpoint.toExternalForm())
             ) {
-                throw TranslationFailure("请为此地址输入 API Key", "Enter an API key for this address")
+                throw TranslationFailure(R.string.translation_error_key_for_url)
             }
             validateKey(key)
             return endpoint
@@ -121,7 +118,7 @@ internal class TranslationConfig private constructor(
         fun fromInput(address: String, model: String, key: String, saved: TranslationConfig?): TranslationConfig {
             val endpoint = validatedEndpoint(address, key, saved)
             if (model.isBlank() || model.any { it.isISOControl() }) {
-                throw TranslationFailure("请填写模型名称", "Enter a model name")
+                throw TranslationFailure(R.string.translation_error_model)
             }
             if (key.isEmpty()) return TranslationConfig(address, model, requireNotNull(saved).encrypted)
             return TranslationConfig(address, model, encrypt(key, endpoint))
@@ -130,20 +127,20 @@ internal class TranslationConfig private constructor(
         fun microsoft(region: String, key: String, saved: TranslationConfig?): TranslationConfig {
             val location = region.lowercase().let { if (it == "global") "" else it }
             if (!location.matches(Regex("[a-z0-9-]{0,64}"))) {
-                throw TranslationFailure("请填写 Azure 区域代码", "Enter an Azure region code")
+                throw TranslationFailure(R.string.translation_error_region)
             }
             validateKey(key)
             val encrypted = when {
                 key.isNotEmpty() -> encrypt(key, URL(MICROSOFT_URL))
                 saved?.engine == Engine.MICROSOFT -> saved.encrypted
-                else -> throw TranslationFailure("请输入微软翻译密钥", "Enter a Microsoft Translator key")
+                else -> throw TranslationFailure(R.string.translation_error_azure_key)
             }
             return TranslationConfig(MICROSOFT_URL, "", encrypted, Engine.MICROSOFT, location)
         }
 
         private fun validateKey(key: String) {
             if (key.any { it.code !in 33..126 }) {
-                throw TranslationFailure("请检查 API Key 格式", "Check the API key format")
+                throw TranslationFailure(R.string.translation_error_key_format)
             }
         }
 
@@ -171,7 +168,7 @@ internal class TranslationConfig private constructor(
                 URL(base + suffix)
             }
         }.getOrElse {
-            throw TranslationFailure("请填写不含参数的 HTTPS 地址", "Enter an HTTPS URL without query parameters")
+            throw TranslationFailure(R.string.translation_error_url)
         }
 
         @Synchronized
@@ -194,7 +191,7 @@ internal class TranslationConfig private constructor(
             }
         }
 
-        private fun keyError() = TranslationFailure("无法使用密钥，请重新输入", "Re-enter the API key")
+        private fun keyError() = TranslationFailure(R.string.translation_error_key_unavailable)
     }
 
     fun writeTo(editor: SharedPreferences.Editor) {
