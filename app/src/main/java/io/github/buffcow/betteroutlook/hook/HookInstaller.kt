@@ -1,7 +1,5 @@
 package io.github.buffcow.betteroutlook.hook
 
-import io.github.buffcow.betteroutlook.logDebug
-import io.github.buffcow.betteroutlook.logError
 import io.github.buffcow.betteroutlook.xposedModule
 import io.github.libxposed.api.XposedModule
 
@@ -22,12 +20,4 @@ internal abstract class HookInstaller {
      * one failed hook does not affect the target application or other installers.
      */
     abstract fun install()
-
-    protected fun logD(message: String) {
-        logDebug(message)
-    }
-
-    protected fun logE(message: String, throwable: Throwable? = null) {
-        logError(message, throwable)
-    }
 }

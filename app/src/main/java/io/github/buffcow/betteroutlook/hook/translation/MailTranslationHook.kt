@@ -12,6 +12,7 @@ import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.logDebug
 import io.github.buffcow.betteroutlook.logError
+import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import org.json.JSONArray
 import java.util.WeakHashMap
 import kotlin.math.ceil
@@ -145,7 +146,7 @@ internal class MailTranslationHook(
     // Both row_conversation_message layouts place this FrameLayout in a vertical column.
     // Keep Outlook's child indices inside the body container and the WebView parent intact.
     private fun bodyOf(view: WebView): ViewGroup? {
-        val id = with(view.context) { resources.getIdentifier("message_body_container", "id", packageName) }
+        val id = view.context.outlookResourceId("message_body_container", "id")
         if (id == 0) return null
         var parent = view.parent
         while (parent is ViewGroup) {

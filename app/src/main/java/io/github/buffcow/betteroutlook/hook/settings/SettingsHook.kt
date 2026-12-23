@@ -8,6 +8,7 @@ import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.OutlookCompose
 import io.github.buffcow.betteroutlook.logDebug
 import io.github.buffcow.betteroutlook.logError
+import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import java.util.WeakHashMap
 
 /**
@@ -49,9 +50,7 @@ internal class SettingsHook(
         }?.apply { isAccessible = true }
 
         fun newEntry(owner: Activity): Any {
-            val drawable = with(owner) {
-                resources.getIdentifier("ic_fluent_options_24_regular", "drawable", packageName)
-            }
+            val drawable = owner.outlookResourceId("ic_fluent_options_24_regular", "drawable")
             val title = compose.function(parameters[1]) { "BetterOutlook" }
             val icon = if (drawable == 0 || drawIcon == null) null else compose.callback(parameters[8]) { args ->
                 // Match the Help entry's default icon size and theme tint.

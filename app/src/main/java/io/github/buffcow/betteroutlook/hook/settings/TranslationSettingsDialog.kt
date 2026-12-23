@@ -25,6 +25,7 @@ import android.widget.TextView
 import io.github.buffcow.betteroutlook.hook.translation.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig
 import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig.Engine
+import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import kotlin.math.roundToInt
 
 /**
@@ -90,7 +91,7 @@ internal class TranslationSettingsDialog(
     ).apply { transformationMethod = PasswordTransformationMethod.getInstance() }
     private val dropdown = ImageButton(owner, null, android.R.attr.borderlessButtonStyle).apply {
         contentDescription = label("选择模型", "Choose a model")
-        val icon = resources.getIdentifier("ic_fluent_chevron_down_20_regular", "drawable", owner.packageName)
+        val icon = owner.outlookResourceId("ic_fluent_chevron_down_20_regular", "drawable")
         setImageResource(if (icon == 0) android.R.drawable.arrow_down_float else icon)
         imageTintList = key.textColors
     }

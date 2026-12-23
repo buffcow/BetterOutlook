@@ -7,6 +7,7 @@ import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.OutlookCompose
 import io.github.buffcow.betteroutlook.logError
+import io.github.buffcow.betteroutlook.resource.outlookResourceId
 
 /**
  * Displays BetterOutlook switches in Outlook's themed alert dialog inside the settings window.
@@ -186,7 +187,7 @@ internal class NativeSettingsDialog(
     private fun translationRow(scope: Any, owner: Activity, label: String, open: Any): Unit = with(compose) {
         val icon = with(owner) {
             val direction = if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) "left" else "right"
-            resources.getIdentifier("ic_fluent_chevron_${direction}_20_regular", "drawable", packageName)
+            outlookResourceId("ic_fluent_chevron_${direction}_20_regular", "drawable")
         }
         val title = callback(navigation.parameterTypes[8]) {
             titleText.invokeUnwrapped(null, label, null, 0L, null, it[0], 0, 14)

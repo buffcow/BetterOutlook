@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig.Engine
+import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import kotlin.math.roundToInt
 
 /**
@@ -25,7 +26,7 @@ import kotlin.math.roundToInt
  */
 internal class TranslationBar(context: Context) : LinearLayout(context) {
     private val chinese = resources.configuration.locales[0]?.language == "zh"
-    private val accent = resource("brand_foreground_1", "color").takeIf { it != 0 }
+    private val accent = context.outlookResourceId("brand_foreground_1", "color").takeIf { it != 0 }
         ?.let { context.getColor(it) } ?: TextView(context).currentTextColor
     private val label = textView("TextAppearance.Outlook.Body2")
     private val action = textView("TextAppearance.Outlook.Body2Strong").apply {
@@ -34,7 +35,7 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     }
     private val options = ImageButton(context, null, android.R.attr.borderlessButtonStyle).apply {
         contentDescription = if (chinese) "翻译选项" else "Translation options"
-        val icon = resource("ic_fluent_more_horizontal_24_regular", "drawable")
+        val icon = context.outlookResourceId("ic_fluent_more_horizontal_24_regular", "drawable")
         setImageResource(if (icon == 0) android.R.drawable.ic_menu_more else icon)
         imageTintList = ColorStateList.valueOf(accent)
     }
@@ -52,16 +53,16 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         }
         background = RippleDrawable(ColorStateList.valueOf(accent.withAlpha(40)), surface, null)
 
-        val icon = resource("ic_fluent_local_language_24_regular", "drawable")
+        val icon = context.outlookResourceId("ic_fluent_local_language_24_regular", "drawable")
         if (icon != 0) {
             addView(ImageView(context).apply {
                 setImageResource(icon)
                 imageTintList = ColorStateList.valueOf(accent)
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) })
+            }, LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) })
         }
-        addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(action, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        addView(label, LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(action, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         addView(options, dp(48), dp(48))
     }
 
@@ -149,12 +150,10 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     }
 
     private fun textView(style: String) = TextView(context).apply {
-        val appearance = resource(style, "style")
+        val appearance = context.outlookResourceId(style, "style")
         if (appearance != 0) setTextAppearance(appearance) else textSize = 14f
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-
-    private fun resource(name: String, type: String) = resources.getIdentifier(name, type, context.packageName)
 
     private fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
 

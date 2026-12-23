@@ -110,9 +110,12 @@ The project targets Java 11 bytecode and uses the Gradle-managed JVM toolchain c
 ## Agent-Specific Instructions
 
 - Do not delete the comments of my original code
-- Do not run any Gradle task in this repository (for example `./gradlew ...`).
+- After code changes, run `./gradlew lint --rerun-tasks --console=plain "-Pkotlin.incremental=false"`
+  from the repository root. Do not run other Gradle tasks.
+- Check both the console output for Kotlin compiler warnings (`w:`) and the Android Lint report
+  at `app/build/reports/lint-results-debug.txt`, even when the build succeeds.
 - Do not run automated tests (unit, integration, or instrumentation).
-- If validation is needed, provide the exact commands for a human maintainer to run instead of executing them.
+- For additional validation, provide the exact commands for a human maintainer to run instead of executing them.
 - All changes must be based on the latest current file state; do not rely on previous patches or assumptions.
 - User’s current code is the source of truth and takes precedence by default.
 - If a new instruction conflicts with existing code, modify only the necessary parts to satisfy the instruction while preserving

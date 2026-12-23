@@ -207,7 +207,7 @@ internal class TranslationClient {
                             val size = reader.read(buffer)
                             if (size < 0) break
                             if (data.length + size > maxChars) throw invalid()
-                            data.append(buffer, 0, size)
+                            data.appendRange(buffer, 0, size)
                         }
                     }
                     data.toString()

@@ -23,7 +23,7 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
     )
     private val single = loader.loadClass($$"$${target.name}$SingleFolder").constructors.single()
     private val all = loader.loadClass($$"$${target.name}$AllAccountsFolder").constructors.single()
-    val list = loader.loadClass("com.microsoft.office.outlook.ui.mail.conversation.list.ConversationListFragment")
+    val list: Class<*> = loader.loadClass("com.microsoft.office.outlook.ui.mail.conversation.list.ConversationListFragment")
     private val model = list.findMethod("getConversationListViewModel")
     private val activity = list.findMethod("getActivity")
     private val manager = list.findMethod("getFolderManager")

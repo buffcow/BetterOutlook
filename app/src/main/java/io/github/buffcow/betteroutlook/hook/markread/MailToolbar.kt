@@ -10,6 +10,7 @@ import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.logError
+import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -67,8 +68,8 @@ internal class MailToolbar(
         }
     }
 
-    private fun Context.icon(): Int = resources.getIdentifier(
-        "ic_fluent_mail_read_24_regular", "drawable", packageName
+    private fun Context.icon(): Int = outlookResourceId(
+        "ic_fluent_mail_read_24_regular", "drawable"
     ).also { check(it != 0) { "Missing Outlook mark-read icon" } }
 
     private fun create(
@@ -119,7 +120,7 @@ internal class MailToolbar(
         item.apply {
             setIcon(icon)
             iconTintList = tint
-            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
             setOnMenuItemClickListener(listener)
         }
         entries[label] = create(host, activity, icon, item)
