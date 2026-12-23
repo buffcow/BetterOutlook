@@ -23,6 +23,7 @@ internal class SettingsHook(
     private val settings: FeatureSettings,
     private val refreshToolbar: () -> Unit,
     private val refreshFolders: () -> Unit,
+    private val refreshTranslation: () -> Unit,
 ) : HookInstaller() {
     private val entries = WeakHashMap<Activity, Any>()
     private var stopped = false
@@ -31,7 +32,7 @@ internal class SettingsHook(
         val click = loadClass("${PACKAGE}ui.SettingsListLayoutKt")
             .findMethod($$"SettingsListLayout$lambda$2$0$0$1$7$0", 2)
         val compose = OutlookCompose(loader, click.returnType)
-        val dialog = NativeSettingsDialog(loader, compose, settings, refreshToolbar, refreshFolders)
+        val dialog = NativeSettingsDialog(loader, compose, settings, refreshToolbar, refreshFolders, refreshTranslation)
         val destroy = loadClass("com.microsoft.office.outlook.ui.settings.SettingsActivityV2")
             .findMethod("onMAMDestroy")
         val localActivity = loadClass("${PACKAGE}hosts.SettingsHostKt")

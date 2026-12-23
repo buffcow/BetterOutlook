@@ -15,10 +15,37 @@ original APK untouched.
 | **Mark all as read**        | The toolbar button appears only when the folder has unread mail. Tap it to open Outlook’s confirmation dialog.         |        101         |
 | **Junk Email unread count** | Shows only unread messages in the Junk Email badge in the folder list and Favorites. Hides the badge at zero.          |        101         |
 | **Prefer Mark as Read**     | Shows **Mark as Read** when you select both read and unread messages in a mail list or search results.                 |        101         |
-| **BetterOutlook settings**  | Open **Settings → More → BetterOutlook** to manage each feature using Outlook’s native switches.                       |        101         |
+| **Message translation**     | Translate into Simplified Chinese with Microsoft Translator or a custom AI provider. Switch engines within a message.  |        101         |
+| **Bilingual view**          | Show translations below the original paragraphs or display only the translation. Switch views without a new request.   |        101         |
+| **BetterOutlook settings**  | Open **Settings → More → BetterOutlook** to manage features and configure message translation.                         |        101         |
 
 Marking a folder as read affects the entire folder, including **Focused** and **Other** and messages that haven’t been
 downloaded. In the unified inbox, it applies to all accounts. Outlook can’t undo this action.
+
+### Message translation
+
+Open **Settings → More → BetterOutlook → Message translation**, enable translation and choose a default engine.
+
+- **Custom AI** uses an OpenAI-compatible API. Enter an HTTPS base URL such as `https://api.openai.com/v1` or the full
+  `/chat/completions` URL and an API key. Tap **Model** to fetch the provider’s `/models` list or type a model ID directly.
+  The model must be able to return translations as a JSON object.
+- **Microsoft Translator** uses the public Azure Translator endpoint. Enter your
+  [subscription key](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/reference/authentication).
+  Leave the region blank for a global resource. For regional or multi-service resources, enter the region code, such as
+  `eastasia`.
+
+**Test connection** translates a sample sentence using the current fields. Choose a default view and tap **Save**.
+Settings apply to all accounts. Save each engine separately. Android Keystore protects both keys. Leave the key blank
+to reuse it for the same engine and endpoint. Disabling translation keeps both configurations. **Clear engine** removes
+only the selected configuration.
+
+Tap **Translate** above a message. You can cancel or retry a request. Use **…** to switch between **Translation only**
+and **Bilingual** or pick another configured engine for this message. Switching engines restores the original and waits
+for another tap on **Translate**. Tap **Show original** to remove the translation.
+
+Only translate mail you can share with your provider. Tapping **Translate** sends body text, which may include quotes or
+signatures. The module skips attachments, truncated messages, interactive cards and messages Outlook prevents you from copying.
+Long messages may use multiple requests. Tests and translations may incur charges. Cancelling cannot recall text already sent.
 
 ## Compatibility
 
@@ -30,7 +57,7 @@ downloaded. In the unified inbox, it applies to all accounts. Outlook can’t un
 
 On **Xposed API 101**, restart Outlook after each module update. On **API 102 or later**, BetterOutlook reloads automatically when
 you install an update. Restart Outlook once if you’re upgrading from a version without hot reload or if Outlook’s settings
-screen or the toolbar’s **Mark all as read** confirmation was open during the update.
+screen, the translation bar or the toolbar’s **Mark all as read** confirmation was open during the update.
 
 The hooks are based on static analysis of Outlook **5.2648.2** (build **82648023**). Device verification is pending. Outlook
 updates may change the internal methods the module uses.
@@ -39,9 +66,10 @@ updates may change the internal methods the module uses.
 
 1. Install the BetterOutlook APK. You can [build it from source](#build-from-source).
 2. Enable **BetterOutlook** in LSPosed and confirm that **Microsoft Outlook** is selected in its scope.
-3. Force stop Outlook, then reopen it. All features are on by default.
+3. Force stop Outlook, then reopen it. Switches default to on. Translation requires a saved provider.
 
-In Outlook, open **Settings → More → BetterOutlook**. Changes are saved immediately for all accounts on this device.
+In Outlook, open **Settings → More → BetterOutlook**. Switches on the main dialog apply immediately to all accounts on this
+device.
 The toolbar button updates when you change its switch. Ad blocking applies the next time Outlook checks or requests an ad.
 Turn off **Show only unread count for Junk Email** to restore Outlook’s total message count.
 Clearing Outlook’s app data resets all switches.

@@ -1,0 +1,352 @@
+package io.github.buffcow.betteroutlook.hook.translation
+
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.widget.LinearLayout
+import io.github.buffcow.betteroutlook.extension.findMethod
+import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
+import io.github.buffcow.betteroutlook.hook.HookInstaller
+import io.github.buffcow.betteroutlook.hook.HookRegistry
+import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
+import io.github.buffcow.betteroutlook.logDebug
+import io.github.buffcow.betteroutlook.logError
+import org.json.JSONArray
+import java.util.WeakHashMap
+import kotlin.math.ceil
+
+/**
+ * Binds on-demand translation to each completed, copyable message in the reading pane.
+ * Outlook retains ownership of the WebView, its rendering result and the original HTML cache.
+ *
+ * @author qingyu
+ * Email: 42611305+buffcow@users.noreply.github.com
+ * <p>Create on 2026/12/23 15:15</p>
+ */
+internal class MailTranslationHook(
+    private val loader: ClassLoader,
+    private val hooks: HookRegistry,
+    private val settings: FeatureSettings,
+) : HookInstaller() {
+    private val main = Handler(Looper.getMainLooper())
+    private val attached = WeakHashMap<WebView, Unit>()
+    private val sessions = mutableMapOf<WebView, Session>()
+    private lateinit var renderer: Renderer
+    private var callbacks = 0
+    private var stopped = false
+
+    private data class Message(val account: Any, val id: Any, val run: String)
+
+    private class Renderer(type: Class<*>) {
+        private val state = type.findMethod("getCurrentState")
+        private val account = type.findMethod("getAccountId")
+        private val message = type.findMethod("getMessageId")
+        private val runId = type.findMethod("getRunId")
+        private val copy = type.findMethod("isCopyAllowed")
+        private val excluded = listOf(
+            "isForPreRendering", "isBodyTruncated", "isBodyNotAvailable", "isFullBodyForPrinting", "isActionableMessage"
+        ).map { type.findMethod(it) }
+        private val density = type.findMethod("getScreenDensity")
+        private val update = type.findMethod("updateHeight", Integer.TYPE)
+
+        fun destroyed(view: WebView) = (state.invokeUnwrapped(view) as? Enum<*>)?.name == "Destroyed"
+
+        private fun identity(view: WebView): Message? {
+            if ((state.invokeUnwrapped(view) as? Enum<*>)?.name != "Complete") return null
+            return Message(
+                account.invokeUnwrapped(view) ?: return null,
+                message.invokeUnwrapped(view) ?: return null,
+                runId.invokeUnwrapped(view) as? String ?: return null,
+            )
+        }
+
+        fun current(view: WebView): Message? {
+            val key = identity(view) ?: return null
+            if (copy.invokeUnwrapped(view) != true || excluded.any { it.invokeUnwrapped(view) != false }) return null
+            return key
+        }
+
+        fun restoreHeight(view: WebView, message: Message, pixels: Int) {
+            if (pixels > 0 && identity(view) == message) update.invokeUnwrapped(view, pixels)
+        }
+
+        fun resize(view: WebView, cssHeight: Int) {
+            val scale = density.invokeUnwrapped(view) as Float
+            val pixels = ceil(cssHeight * scale).toInt()
+            if (pixels > 0) update.invokeUnwrapped(view, pixels)
+        }
+    }
+
+    override fun install() {
+        val type = loader.loadClass("com.microsoft.office.outlook.renderer.webview.MessageRenderingWebViewV2")
+        renderer = Renderer(type)
+
+        fun observe(id: String, name: String, parameters: Int = 0) {
+            hooks.intercept("mail.translation.$id", type.findMethod(name, parameters)) { chain ->
+                val result = chain.proceed()
+                (chain.thisObject as? WebView)?.let { schedule(it) }
+                result
+            }
+        }
+
+        // Reconcile after the ViewGroup finishes attaching/detaching its children. Cached
+        // messages may already be complete when attached and never fire another render event.
+        observe("detach", "onDetachedFromWindow")
+        observe("destroy", "destroy")
+        observe("reuse", "prepareForReuse", 1)
+        observe("render", "render", 5)
+        observe("copy", "updateCopyAllowed", 1)
+        observe("preRender", "setIsForPreRendering", 1)
+        observe("attach", "onAttachedToWindow")
+        observe("complete", "onRenderingComplete", 1)
+        observe("ready", "onChangedToComplete", 2)
+        logDebug("Installed inline message translation")
+    }
+
+    @Synchronized
+    fun onSettingChanged() {
+        // Cancel the old provider's requests before rebinding open messages.
+        sessions.keys.toList().forEach(::remove)
+        attached.keys.toList().forEach(::schedule)
+    }
+
+    @Synchronized
+    private fun schedule(view: WebView) {
+        if (stopped) return
+        main.removeCallbacksAndMessages(view)
+        main.postDelayed({ reconcile(view) }, view, 0L)
+    }
+
+    @Synchronized
+    private fun reconcile(view: WebView) {
+        if (stopped) return
+        runCatching {
+            val active = view.isAttachedToWindow && !renderer.destroyed(view)
+            if (active) attached[view] = Unit else attached.remove(view)
+            val config = if (active && settings.translationEnabled) settings.translationConfig() else null
+            val body = if (config != null) bodyOf(view) else null
+            val message = if (body != null) renderer.current(view) else null
+            val previous = sessions[view]
+            if (previous != null) {
+                if (previous.message == message && previous.body === body) return
+                remove(view)
+            }
+            if (message == null || body == null || config == null) return
+            val session = Session(view, body, message, config)
+            sessions[view] = session
+            session.bind()
+        }.onFailure {
+            remove(view)
+            logError("Unable to bind message translation", it)
+        }
+    }
+
+    // Both row_conversation_message layouts place this FrameLayout in a vertical column.
+    // Keep Outlook's child indices inside the body container and the WebView parent intact.
+    private fun bodyOf(view: WebView): ViewGroup? {
+        val id = with(view.context) { resources.getIdentifier("message_body_container", "id", packageName) }
+        if (id == 0) return null
+        var parent = view.parent
+        while (parent is ViewGroup) {
+            if (parent.id == id) return parent
+            parent = parent.parent
+        }
+        return null
+    }
+
+    private inner class Session(
+        val view: WebView,
+        val body: ViewGroup,
+        val message: Message,
+        private var config: TranslationConfig,
+    ) {
+        private val script = TranslationScript()
+        private val bar = TranslationBar(body.context)
+        private var request: TranslationClient.Task? = null
+        private var bilingual = settings.bilingual
+
+        // Keep only the current result so changing the layout never submits mail again.
+        private var translations: List<String>? = null
+        private var busy = false
+        private var originalHeight = 0
+
+        fun bind() {
+            evaluate(script.bind()) { result ->
+                val column = body.parent as? LinearLayout
+                if (result != "1" || column == null || column.orientation != LinearLayout.VERTICAL) {
+                    remove(view)
+                    return@evaluate
+                }
+                val margin = (16 * body.resources.displayMetrics.density).toInt()
+                val params = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(margin, 0, margin, 0) }
+                with(bar) {
+                    updateBar()
+                    setOnClickListener {
+                        runCatching { toggle() }.onFailure { failure(TranslationClient.failure(it)) }
+                    }
+                    onOptions {
+                        runCatching { openOptions() }.onFailure { failure(TranslationClient.failure(it)) }
+                    }
+                }
+                with(column) { addView(bar, indexOfChild(body), params) }
+            }
+        }
+
+        private fun current(): Boolean = sessions[view] === this && settings.translationEnabled &&
+                view.isAttachedToWindow && bodyOf(view) === body && renderer.current(view) == message
+
+        private fun updateBar() = bar.display(config.engine, bilingual, translations != null)
+
+        private fun openOptions() {
+            if (busy || request != null || !current()) return
+            bar.showOptions(
+                config.engine, bilingual,
+                configured = { settings.translationConfig(it) != null },
+                selectEngine = { engine ->
+                    changeOption {
+                        if (engine == config.engine) return@changeOption
+                        config = settings.translationConfig(engine) ?: return@changeOption
+                        // A provider change requires a fresh tap before sharing message text.
+                        if (translations == null) updateBar() else display(null)
+                    }
+                },
+                selectMode = { showBoth ->
+                    changeOption {
+                        if (showBoth == bilingual) return@changeOption
+                        bilingual = showBoth
+                        if (translations == null) updateBar() else display(translations)
+                    }
+                },
+            )
+        }
+
+        private fun changeOption(change: () -> Unit) {
+            runCatching {
+                if (!busy && request == null && current()) change()
+            }.onFailure { bar.failure(TranslationClient.failure(it)) }
+        }
+
+        private fun toggle() {
+            if (busy) return
+            request?.let {
+                it.cancel()
+                request = null
+                updateBar()
+                return
+            }
+            if (!current()) {
+                schedule(view)
+                return
+            }
+            if (translations != null) {
+                display(null)
+                return
+            }
+            bar.loading()
+            evaluate(script.extract()) { value ->
+                if (value == "-1") return@evaluate rebind()
+                if (value == "-2") {
+                    bar.failure(TranslationFailure("邮件过长，未发送", "Message too long to send"))
+                    return@evaluate
+                }
+                val texts = runCatching {
+                    val array = JSONArray(value)
+                    List(array.length()) { array.getString(it) }
+                }.getOrNull()
+                if (texts.isNullOrEmpty()) {
+                    bar.failure(TranslationFailure("没有可翻译的文字", "No translatable text"))
+                    return@evaluate
+                }
+                val provider = config
+                request = settings.translationClient.submit({ translate(provider, texts) }) { result ->
+                    request = null
+                    runCatching {
+                        if (!current()) schedule(view)
+                        else display(result.getOrThrow())
+                    }.onFailure { bar.failure(TranslationClient.failure(it)) }
+                }
+            }
+        }
+
+        private fun rebind() {
+            remove(view)
+            schedule(view)
+        }
+
+        private fun display(texts: List<String>?) {
+            if (texts != null && translations == null) {
+                originalHeight = with(view) { layoutParams?.height?.takeIf { it > 0 } ?: height }
+            }
+            evaluate(script.display(texts, bilingual)) { result ->
+                val height = result.toIntOrNull() ?: 0
+                when {
+                    height <= 0 -> rebind()
+                    else -> {
+                        translations = texts
+                        updateBar()
+                        if (texts == null && originalHeight > 0) {
+                            renderer.restoreHeight(view, message, originalHeight)
+                        } else {
+                            renderer.resize(view, height)
+                        }
+                        if (texts == null) originalHeight = 0
+                    }
+                }
+            }
+        }
+
+        private fun evaluate(source: String, done: (String) -> Unit) {
+            busy = true
+            callbacks++
+            try {
+                view.evaluateJavascript(source) { result ->
+                    synchronized(this@MailTranslationHook) {
+                        callbacks--
+                        busy = false
+                        if (sessions[view] !== this) return@synchronized
+                        runCatching {
+                            if (current()) done(result.orEmpty()) else schedule(view)
+                        }.onFailure {
+                            remove(view)
+                            logError("Unable to update message translation")
+                        }
+                    }
+                }
+            } catch (error: Throwable) {
+                callbacks--
+                busy = false
+                throw error
+            }
+        }
+
+        fun close() {
+            request?.cancel()
+            request = null
+            translations = null
+            with(bar) {
+                dispose()
+                (parent as? ViewGroup)?.removeView(this)
+            }
+            if (renderer.destroyed(view)) return
+            view.evaluateJavascript(script.release(), null)
+            renderer.restoreHeight(view, message, originalHeight)
+        }
+    }
+
+    private fun remove(view: WebView) {
+        val session = sessions.remove(view) ?: return
+        runCatching { session.close() }.onFailure { logError("Unable to release message translation") }
+    }
+
+    // The bar and WebView callbacks hold this class loader until the message leaves the screen.
+    @Synchronized
+    fun stopIfIdle(stopOthers: () -> Boolean): Boolean {
+        if (sessions.isNotEmpty() || callbacks != 0 || !settings.translationClient.stopIfIdle(stopOthers)) return false
+        stopped = true
+        main.removeCallbacksAndMessages(null)
+        return true
+    }
+}

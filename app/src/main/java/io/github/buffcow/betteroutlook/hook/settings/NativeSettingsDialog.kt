@@ -21,6 +21,7 @@ internal class NativeSettingsDialog(
     private val settings: FeatureSettings,
     private val refreshToolbar: () -> Unit,
     private val refreshFolders: () -> Unit,
+    private val refreshTranslation: () -> Unit,
 ) {
     private val alert = loader.loadClass("com.microsoft.office.outlook.uicomposekit.ui.dialogs.OutlookAlertDialogKt")
         .findMethod("OutlookAlertDialog", 10)
@@ -47,13 +48,21 @@ internal class NativeSettingsDialog(
         return outset.invokeUnwrapped(null, modifier, 16f, 16f, 0f)
     }
 
-    private val toggle = loader.loadClass("com.microsoft.office.outlook.settingsui.compose.ui.SettingsListItemKt")
-        .declaredMethods.single { method ->
-            with(method) {
-                name == "SettingsListItemToggle" && parameterCount == 17 && parameterTypes[2] == String::class.java
-            }
-        }.apply { isAccessible = true }
+    private val items = loader.loadClass("com.microsoft.office.outlook.settingsui.compose.ui.SettingsListItemKt")
+    private val toggle = items.declaredMethods.single { method ->
+        with(method) {
+            name == "SettingsListItemToggle" && parameterCount == 17 && parameterTypes[2] == String::class.java
+        }
+    }.apply { isAccessible = true }
+    private val navigation = items.findMethod("SettingsListItem", 12)
+    private val titleText = items.declaredMethods.single {
+        with(it) { name.startsWith("SettingsTitleText-") && parameterCount == 7 }
+    }
+    private val rowIcon = items.declaredMethods.singleOrNull {
+        with(it) { name.startsWith("SettingsListItemIcon-") && parameterCount == 9 }
+    }
     private val hosts = mutableMapOf<Activity, View>()
+    private val editors = mutableMapOf<Activity, TranslationSettingsDialog>()
 
     fun show(owner: Activity) {
         val root = with(owner) {
@@ -73,6 +82,7 @@ internal class NativeSettingsDialog(
     }
 
     fun dismiss(owner: Activity) {
+        editors.remove(owner)?.dismiss()
         val host = hosts.remove(owner) ?: return
         runCatching {
             (host.parent as? ViewGroup)?.removeView(host)
@@ -81,11 +91,35 @@ internal class NativeSettingsDialog(
     }
 
     private fun renderDialog(owner: Activity, host: View): Unit = with(compose) {
+        // Only one level is visible, including when another settings window changes a switch.
+        if (owner in editors) {
+            render(host) { }
+            return@with
+        }
         val chinese = owner.resources.configuration.locales[0]?.language == "zh"
         val onDismiss = callback(alert.parameterTypes[0]) {
-            if (hosts[owner] === host) dismiss(owner)
+            if (hosts[owner] === host && owner !in editors) dismiss(owner)
         }
         val close = button.newInstance(if (chinese) "关闭" else "Close", onDismiss, 0L, false, 12, null)
+        val configure = callback(navigation.parameterTypes[1]) {
+            if (hosts[owner] === host && owner !in editors) {
+                runCatching {
+                    val editor = TranslationSettingsDialog(owner, settings, refreshTranslation)
+                    editors[owner] = editor
+                    editor.show {
+                        if (editors.remove(owner) === editor && hosts[owner] === host &&
+                            owner.run { !isFinishing && !isDestroyed }
+                        ) {
+                            runCatching { renderDialog(owner, host) }.onFailure { dismiss(owner) }
+                        }
+                    }
+                    render(host) { }
+                }.onFailure {
+                    editors.remove(owner)?.dismiss()
+                    logError("Unable to open translation settings")
+                }
+            }
+        }
         val title = callback(alert.parameterTypes[3]) {
             // Material Text with OutlookAlertDialog's inherited title typography and color.
             text.invokeUnwrapped(
@@ -133,6 +167,7 @@ internal class NativeSettingsDialog(
             row(scope, readLabel, settings.preferMarkRead) { checked ->
                 change { settings.preferMarkRead = checked }
             }
+            translationRow(scope, owner, if (chinese) "邮件翻译" else "Message translation", configure)
         }
         val body = callback(alert.parameterTypes[5]) {
             // The message slot is a Box. Use the default zero content padding and top arrangement.
@@ -146,6 +181,31 @@ internal class NativeSettingsDialog(
             // Default modifier, dialog properties and hero icon.
             alert.invokeUnwrapped(null, onDismiss, listOf(close), null, title, null, body, null, composer, 0, 84)
         }
+    }
+
+    private fun translationRow(scope: Any, owner: Activity, label: String, open: Any): Unit = with(compose) {
+        val icon = with(owner) {
+            val direction = if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) "left" else "right"
+            resources.getIdentifier("ic_fluent_chevron_${direction}_20_regular", "drawable", packageName)
+        }
+        val title = callback(navigation.parameterTypes[8]) {
+            titleText.invokeUnwrapped(null, label, null, 0L, null, it[0], 0, 14)
+        }
+        val trailing = callback(navigation.parameterTypes[6]) {
+            if (icon != 0 && rowIcon != null) {
+                rowIcon.invokeUnwrapped(null, icon, null, false, null, null, 0L, it[0], 0, 62)
+            } else {
+                text.invokeUnwrapped(
+                    null, "›", null, 0L, 0L, null, null, null, 0L, null, null, 0L,
+                    0, false, 0, 0, null, null, it[0], 0, 0, 0x3FFFE
+                )
+            }
+        }
+        val content = callback(item.parameterTypes[2]) {
+            // Only onClick, trailing content and title are explicit in Outlook 5.2648.2.
+            navigation.invokeUnwrapped(null, null, open, true, null, null, null, trailing, null, title, it[1], 0, 0xBD)
+        }
+        item.invokeUnwrapped(scope, null, null, content)
     }
 
     private fun row(scope: Any, label: String, checked: Boolean, onChange: (Boolean) -> Unit): Unit = with(compose) {

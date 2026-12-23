@@ -9,6 +9,7 @@ import io.github.buffcow.betteroutlook.hook.SpamUnreadHook
 import io.github.buffcow.betteroutlook.hook.markread.MarkAllReadHook
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.settings.SettingsHook
+import io.github.buffcow.betteroutlook.hook.translation.MailTranslationHook
 import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
@@ -22,6 +23,7 @@ class MainModule : XposedModule() {
     private var processName: String? = null
     private var markAllReadHook: MarkAllReadHook? = null
     private var settingsHook: SettingsHook? = null
+    private var translationHook: MailTranslationHook? = null
 
     @Volatile
     private var outlookClassLoader: ClassLoader? = null
@@ -46,7 +48,9 @@ class MainModule : XposedModule() {
 
         // Keep the active generation until Outlook's confirmation callbacks have been released.
         val settings = settingsHook ?: return false
-        if (!settings.stopIfIdle { markAllReadHook?.stop() != false }) return false
+        val translation = translationHook ?: return false
+        if (!settings.stopIfIdle { translation.stopIfIdle { markAllReadHook?.stop() != false } }) return false
+        translationHook = null
         settingsHook = null
         markAllReadHook = null
         // Only pass Outlook's loader. Objects from this module would retain the old generation.
@@ -113,8 +117,11 @@ class MainModule : XposedModule() {
             val markRead = MarkAllReadHook(classLoader, hooks, settings)
             markAllReadHook = markRead.also(::installHookSafely)
             val spam = SpamUnreadHook(classLoader, hooks, settings).also(::installHookSafely)
+            val translation = MailTranslationHook(classLoader, hooks, settings)
+            translationHook = translation.also(::installHookSafely)
             settingsHook = SettingsHook(
-                classLoader, hooks, settings, markRead::onSettingChanged, spam::onSettingChanged
+                classLoader, hooks, settings, markRead::onSettingChanged, spam::onSettingChanged,
+                translation::onSettingChanged,
             ).also(::installHookSafely)
         } finally {
             hooks.removeObsoleteHooks()

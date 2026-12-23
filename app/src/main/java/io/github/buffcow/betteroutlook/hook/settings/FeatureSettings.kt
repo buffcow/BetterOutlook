@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
+import io.github.buffcow.betteroutlook.hook.translation.TranslationClient
+import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig
+import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig.Engine
 import io.github.buffcow.betteroutlook.logError
 
 /**
@@ -54,7 +57,32 @@ internal class FeatureSettings(loader: ClassLoader) {
         get() = store?.getBoolean(PREFER_MARK_READ, true) ?: true
         set(value) = checkNotNull(store).edit().putBoolean(PREFER_MARK_READ, value).apply()
 
+    val translationClient = TranslationClient()
+
+    val translationEngine get() = store?.let { TranslationConfig.selected(it) } ?: Engine.OPEN_AI
+    val bilingual get() = store?.getBoolean(BILINGUAL, false) ?: false
+
+    fun translationConfig(engine: Engine = translationEngine): TranslationConfig? =
+        store?.let { TranslationConfig.load(it, engine) }
+
+    fun saveTranslation(config: TranslationConfig, bilingual: Boolean) {
+        with(checkNotNull(store).edit()) {
+            config.writeTo(this)
+            putBoolean(BILINGUAL, bilingual)
+            putBoolean(TRANSLATION_PREVIEW, true)
+            apply()
+        }
+    }
+
+    fun clearTranslation(engine: Engine) = TranslationConfig.clear(checkNotNull(store), engine)
+
+    var translationEnabled: Boolean
+        get() = store?.getBoolean(TRANSLATION_PREVIEW, true) ?: true
+        set(value) = checkNotNull(store).edit().putBoolean(TRANSLATION_PREVIEW, value).apply()
+
     private companion object {
+        const val BILINGUAL = "translation_bilingual"
+        const val TRANSLATION_PREVIEW = "translation_preview"
         const val BLOCK_ADS = "block_inbox_ads"
         const val MARK_ALL_READ = "mark_all_read"
         const val SPAM_UNREAD_ONLY = "spam_unread_only"
