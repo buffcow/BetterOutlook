@@ -81,11 +81,12 @@ Cancelling cannot recall text already sent.
 
 | Component | Requirement                    |
 |-----------|--------------------------------|
-| Android   | 12L (API 32) or later          |
+| Android   | 10 (API 29) or later           |
 | LSPosed   | Modern Xposed API 101 or later |
 | Outlook   | `com.microsoft.office.outlook` |
 
-BetterOutlook follows Outlook’s language settings. English strings live in `res/values/strings.xml` and Chinese strings in
+BetterOutlook follows Outlook’s language settings. On Android 10 and 11, the module may use the system language
+if Outlook cannot look up the module by package name. English strings live in `res/values/strings.xml` and Chinese strings in
 `res/values-zh/strings.xml`. After a successful hot reload, newly opened screens read strings from the updated module APK.
 
 On **Xposed API 101**, restart Outlook after each module update. **API 102 or later** supports automatic hot reload.

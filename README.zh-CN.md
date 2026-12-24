@@ -69,11 +69,12 @@ BetterOutlook 从日常阅读和管理邮件的细节入手，让收发邮件更
 
 | 组件    | 要求                               |
 |---------|------------------------------------|
-| Android | 12L（API 32）及以上                |
+| Android | 10（API 29）及以上                 |
 | LSPosed | 支持现代 Xposed API 101 及以上版本 |
 | Outlook | `com.microsoft.office.outlook`     |
 
-BetterOutlook 跟随 Outlook 的语言设置。默认英文文案位于 `res/values/strings.xml`，中文文案位于 `res/values-zh/strings.xml`。
+BetterOutlook 跟随 Outlook 的语言设置。在 Android 10 和 11 上，如果 Outlook 无法通过包名找到模块，模块界面可能会使用系统语言。
+默认英文文案位于 `res/values/strings.xml`，中文文案位于 `res/values-zh/strings.xml`。
 热重载成功后，新打开的界面会读取新版模块 APK 内的文案。
 
 使用 **Xposed API 101** 时，每次更新模块后都需要重启 Outlook。**API 102 及以上版本**支持自动热重载。
