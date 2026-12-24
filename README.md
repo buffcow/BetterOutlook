@@ -15,6 +15,7 @@ original APK untouched.
 | **Mark all as read**        | The toolbar button appears only when the folder has unread mail. Tap it to open Outlook’s confirmation dialog.         |        101         |
 | **Junk Email unread count** | Shows only unread messages in the Junk Email badge in the folder list and Favorites. Hides the badge at zero.          |        101         |
 | **Prefer Mark as Read**     | Shows **Mark as Read** when you select both read and unread messages in a mail list or search results.                 |        101         |
+| **Fix message scrolling**   | Lets the header and translation bar scroll out of view and restores momentum when swiping through long messages.       |        101         |
 | **Message translation**     | Translate into Simplified Chinese with Microsoft Translator or a custom AI provider. Switch engines within a message.  |        101         |
 | **Microsoft Translator**    | Translate messages with the default engine without entering an API key.                                                |        101         |
 | **Bilingual view**          | Show translations below the original paragraphs or display only the translation. Switch views without a new request.   |        101         |
@@ -75,7 +76,7 @@ updates may change the internal methods the module uses.
 
 1. Install the BetterOutlook APK. You can [build it from source](#build-from-source).
 2. Enable **BetterOutlook** in LSPosed and confirm that **Microsoft Outlook** is selected in its scope.
-3. Force stop Outlook, then reopen it. Switches default to on. Translation requires a saved provider.
+3. Force stop Outlook, then reopen it. **Fix message scrolling** is off by default. All other switches are on by default.
 
 In Outlook, open **Settings → More → BetterOutlook**. Switches on the main dialog apply immediately to all accounts on this
 device.

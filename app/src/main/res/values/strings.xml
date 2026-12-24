@@ -8,6 +8,7 @@
     <string name="settings_mark_all_read">Mark all as read</string>
     <string name="settings_spam_unread_only">Show only unread count for Junk Email</string>
     <string name="settings_prefer_mark_read">Prefer Mark as Read for mixed selections</string>
+    <string name="settings_fix_message_scrolling">Fix message scrolling</string>
     <string name="settings_translation">Message translation</string>
 
     <string name="translation_enable">Enable translation</string>

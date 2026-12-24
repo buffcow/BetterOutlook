@@ -169,6 +169,9 @@ internal class NativeSettingsDialog(
             row(scope, strings[R.string.settings_prefer_mark_read], settings.preferMarkRead) { checked ->
                 change { settings.preferMarkRead = checked }
             }
+            row(scope, strings[R.string.settings_fix_message_scrolling], settings.fixMessageScrolling) { checked ->
+                change { settings.fixMessageScrolling = checked }
+            }
             translationRow(scope, owner, strings[R.string.settings_translation], configure)
         }
         val body = callback(alert.parameterTypes[5]) {

@@ -8,6 +8,7 @@
     <string name="settings_mark_all_read">一键全部已读</string>
     <string name="settings_spam_unread_only">垃圾邮件仅显示未读数量</string>
     <string name="settings_prefer_mark_read">多选时优先标为已读</string>
+    <string name="settings_fix_message_scrolling">修复邮件滚动</string>
     <string name="settings_translation">邮件翻译</string>
 
     <string name="translation_enable">启用邮件翻译</string>
