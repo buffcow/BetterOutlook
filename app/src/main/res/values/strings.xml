@@ -6,9 +6,12 @@
     <string name="settings_close">Close</string>
     <string name="settings_block_ads">Block inbox ads</string>
     <string name="settings_mark_all_read">Mark all as read</string>
+    <string name="settings_mark_all_read_summary">Shows a toolbar button only when there’s unread mail. Tap it to review and confirm.</string>
     <string name="settings_spam_unread_only">Show only unread count for Junk Email</string>
     <string name="settings_prefer_mark_read">Prefer Mark as Read for mixed selections</string>
+    <string name="settings_prefer_mark_read_summary">When you select both read and unread messages, the bottom menu shows “Mark as Read”.</string>
     <string name="settings_fix_message_scrolling">Fix message scrolling</string>
+    <string name="settings_fix_message_scrolling_summary">Try this if scrolling stops as soon as you lift your finger or the translation bar gets stuck at the top.</string>
     <string name="settings_translation">Message translation</string>
 
     <string name="translation_enable">Enable translation</string>

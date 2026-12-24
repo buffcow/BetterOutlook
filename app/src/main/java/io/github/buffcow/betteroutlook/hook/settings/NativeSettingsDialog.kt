@@ -126,10 +126,7 @@ internal class NativeSettingsDialog(
         }
         val title = callback(alert.parameterTypes[3]) {
             // Material Text with OutlookAlertDialog's inherited title typography and color.
-            text.invokeUnwrapped(
-                null, strings[R.string.app_name], null, 0L, 0L, null, null, null, 0L, null, null, 0L,
-                0, false, 0, 0, null, null, it[0], 0, 0, 0x3FFFE
-            )
+            drawText(strings[R.string.app_name], it[0])
         }
 
         // Replacing ComposeView's content updates the existing dialog without opening another window.
@@ -154,7 +151,10 @@ internal class NativeSettingsDialog(
             row(scope, strings[R.string.settings_block_ads], settings.blockAds) { checked ->
                 change { settings.blockAds = checked }
             }
-            row(scope, strings[R.string.settings_mark_all_read], settings.markAllRead) { checked ->
+            row(
+                scope, strings[R.string.settings_mark_all_read], settings.markAllRead,
+                strings[R.string.settings_mark_all_read_summary],
+            ) { checked ->
                 change {
                     settings.markAllRead = checked
                     refreshToolbar()
@@ -166,10 +166,16 @@ internal class NativeSettingsDialog(
                     refreshFolders()
                 }
             }
-            row(scope, strings[R.string.settings_prefer_mark_read], settings.preferMarkRead) { checked ->
+            row(
+                scope, strings[R.string.settings_prefer_mark_read], settings.preferMarkRead,
+                strings[R.string.settings_prefer_mark_read_summary],
+            ) { checked ->
                 change { settings.preferMarkRead = checked }
             }
-            row(scope, strings[R.string.settings_fix_message_scrolling], settings.fixMessageScrolling) { checked ->
+            row(
+                scope, strings[R.string.settings_fix_message_scrolling], settings.fixMessageScrolling,
+                strings[R.string.settings_fix_message_scrolling_summary],
+            ) { checked ->
                 change { settings.fixMessageScrolling = checked }
             }
             translationRow(scope, owner, strings[R.string.settings_translation], configure)
@@ -200,10 +206,7 @@ internal class NativeSettingsDialog(
             if (icon != 0 && rowIcon != null) {
                 rowIcon.invokeUnwrapped(null, icon, null, false, null, null, 0L, it[0], 0, 62)
             } else {
-                text.invokeUnwrapped(
-                    null, "›", null, 0L, 0L, null, null, null, 0L, null, null, 0L,
-                    0, false, 0, 0, null, null, it[0], 0, 0, 0x3FFFE
-                )
+                drawText("›", it[0])
             }
         }
         val content = callback(item.parameterTypes[2]) {
@@ -213,13 +216,31 @@ internal class NativeSettingsDialog(
         item.invokeUnwrapped(scope, null, null, content)
     }
 
-    private fun row(scope: Any, label: String, checked: Boolean, onChange: (Boolean) -> Unit): Unit = with(compose) {
+    private fun drawText(value: String, composer: Any?) {
+        text.invokeUnwrapped(
+            null, value, null, 0L, 0L, null, null, null, 0L, null, null, 0L,
+            0, false, 0, 0, null, null, composer, 0, 0, 0x3FFFE
+        )
+    }
+
+    private fun row(
+        scope: Any,
+        label: String,
+        checked: Boolean,
+        summary: String? = null,
+        onChange: (Boolean) -> Unit,
+    ): Unit = with(compose) {
         val onCheckedChange = callback(toggle.parameterTypes[1]) { onChange(it[0] as Boolean) }
+        // Parameter 8 is the visible secondaryText slot. Parameter 9 only sets accessibility semantics.
+        val secondaryText = summary?.let { value ->
+            callback(toggle.parameterTypes[8]) { drawText(value, it[0]) }
+        }
+        val defaults = if (secondaryText == null) 0x1FF8 else 0x1EF8
         val content = callback(item.parameterTypes[2]) { args ->
             // Supply checked, onCheckedChange and title. Outlook owns row semantics and switch styling.
             toggle.invokeUnwrapped(
-                null, checked, onCheckedChange, label, null, null, true, true, null, null, null, null,
-                null, null, args[1], 0, 0, 0x1FF8
+                null, checked, onCheckedChange, label, null, null, true, true, null, secondaryText, null, null,
+                null, null, args[1], 0, 0, defaults
             )
         }
         item.invokeUnwrapped(scope, null, null, content)
