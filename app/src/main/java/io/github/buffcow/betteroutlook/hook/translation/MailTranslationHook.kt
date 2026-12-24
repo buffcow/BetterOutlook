@@ -14,6 +14,7 @@ import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
+import io.github.buffcow.betteroutlook.hook.translation.language.SystemLanguageDetector
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
@@ -49,6 +50,8 @@ internal class MailTranslationHook(
     private var stopped = false
 
     private data class Message(val account: Any, val id: Any, val run: String)
+
+    private enum class BarState { UNBOUND, CHECKING, HIDDEN, SHOWN }
 
     private inner class Renderer(type: Class<*>) {
         private val state = type.findMethod("getCurrentState")
@@ -194,8 +197,11 @@ internal class MailTranslationHook(
         private var engine: TranslationEngine,
     ) {
         private val script = TranslationScript()
-        private val bar = TranslationBar(body.context)
+        private val bar by lazy(LazyThreadSafetyMode.NONE) { TranslationBar(body.context) }
+        private var barState = BarState.UNBOUND
+        private val detectionTimeout = Runnable { finishDetection(null) }
         private var request: TranslationClient.Task? = null
+        private var detection: TranslationClient.Task? = null
         private var target = settings.translationTarget ?: TranslationLanguage.automatic(body.context)
         private var bilingual = settings.bilingual
 
@@ -239,7 +245,6 @@ internal class MailTranslationHook(
 
         fun bind() {
             evaluate(script.bind()) { result ->
-                val column = body.parent as? LinearLayout
                 // The first visible pass may still contain a placeholder. Give the DOM two
                 // short chances to settle, then rely on the next native pass or completion.
                 if (result != "1" && bindRetries < 2 && (pendingLayout || renderer.visible(view))) {
@@ -247,21 +252,75 @@ internal class MailTranslationHook(
                     schedule(view, 150L * bindRetries)
                     return@evaluate
                 }
-                if (result != "1" || column == null || column.orientation != LinearLayout.VERTICAL) {
-                    remove(view)
-                    return@evaluate
+                if (result != "1") return@evaluate remove(view)
+                if (barState == BarState.UNBOUND && settings.detectMessageLanguage && settings.hideSameLanguageBar) {
+                    sampleLanguage()
+                } else {
+                    showBar()
                 }
-                val margin = body.context.dp(16)
-                val params = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(margin, 0, margin, 0) }
-                with(bar) {
-                    updateBar()
-                    onAction { runAction { toggle() } }
-                    onTarget { changeOption { openTargets() } }
-                    onOptions { changeOption { openOptions() } }
+            }
+        }
+
+        private fun showBar() {
+            val column = body.parent as? LinearLayout
+            if (column == null || column.orientation != LinearLayout.VERTICAL) return remove(view)
+            val margin = body.context.dp(16)
+            val params = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(margin, 0, margin, 0) }
+            with(bar) {
+                barState = BarState.SHOWN
+                updateBar()
+                onAction { runAction { toggle() } }
+                onTarget { changeOption { openTargets() } }
+                onOptions { changeOption { openOptions() } }
+            }
+            with(column) { addView(bar, indexOfChild(body), params) }
+        }
+
+        private fun sampleLanguage() {
+            barState = BarState.CHECKING
+            // Cover both sampling and classification. Render passes cancel jobs tagged with the view,
+            // so this deadline belongs to the session and cannot be extended by image reflows.
+            main.postDelayed(detectionTimeout, DETECTION_TIMEOUT_MS)
+            runCatching {
+                evaluateInSession(script.sample()) { value ->
+                    if (barState != BarState.CHECKING) return@evaluateInSession
+                    runCatching { detectLanguage(value) }.onFailure { finishDetection(null) }
                 }
-                with(column) { addView(bar, indexOfChild(body), params) }
+            }.onFailure { finishDetection(null) }
+        }
+
+        private fun detectLanguage(value: String) {
+            if (!current()) return rebind()
+            val sample = JSONArray(value).opt(0) as? String
+            if (sample.isNullOrBlank()) return finishDetection(null)
+            val context = view.context.applicationContext
+            detection = settings.translationClient.submit({
+                ensureActive()
+                SystemLanguageDetector.detect(context, sample)
+            }) { result ->
+                detection = null
+                finishDetection(result.getOrNull())
+            }
+        }
+
+        private fun cancelDetection() {
+            main.removeCallbacks(detectionTimeout)
+            detection?.cancel()
+            detection = null
+        }
+
+        private fun finishDetection(source: TranslationLanguage?): Unit = synchronized(this@MailTranslationHook) {
+            // Decide once. Never withdraw a visible bar because of a late result.
+            if (barState != BarState.CHECKING || sessions[view] !== this) return
+            cancelDetection()
+            runCatching {
+                if (!current()) return rebind()
+                if (source == target) barState = BarState.HIDDEN else showBar()
+            }.onFailure {
+                remove(view)
+                logError("Unable to bind message translation", it)
             }
         }
 
@@ -275,7 +334,11 @@ internal class MailTranslationHook(
                 pendingLayout = true
                 return
             }
-            if (bar.parent == null) return bind()
+            when (barState) {
+                BarState.UNBOUND -> return bind()
+                BarState.CHECKING, BarState.HIDDEN -> return
+                BarState.SHOWN -> if (bar.parent == null) return bind()
+            }
             if (translations == null) return
             // A pass can replace Outlook's layout height even if every text node survived.
             updateLayout(script.refresh(renderer.visible(view)))
@@ -407,40 +470,50 @@ internal class MailTranslationHook(
 
         private fun evaluate(source: String, done: (String) -> Unit) {
             busy = true
+            try {
+                evaluateInSession(source) { result ->
+                    busy = false
+                    runCatching {
+                        if (current()) {
+                            done(result)
+                            if (pendingLayout && sessions[view] === this && !busy) {
+                                pendingLayout = false
+                                onRenderPass()
+                            }
+                        } else schedule(view)
+                    }.onFailure {
+                        remove(view)
+                        logError("Unable to update message translation")
+                    }
+                }
+            } catch (error: Throwable) {
+                busy = false
+                throw error
+            }
+        }
+
+        private fun evaluateInSession(source: String, done: (String) -> Unit) {
             callbacks++
             try {
                 view.evaluateJavascript(source) { result ->
                     synchronized(this@MailTranslationHook) {
                         callbacks--
-                        busy = false
-                        if (sessions[view] !== this) return@synchronized
-                        runCatching {
-                            if (current()) {
-                                done(result.orEmpty())
-                                if (pendingLayout && sessions[view] === this && !busy) {
-                                    pendingLayout = false
-                                    onRenderPass()
-                                }
-                            } else schedule(view)
-                        }.onFailure {
-                            remove(view)
-                            logError("Unable to update message translation")
-                        }
+                        if (sessions[view] === this) done(result.orEmpty())
                     }
                 }
             } catch (error: Throwable) {
                 callbacks--
-                busy = false
                 throw error
             }
         }
 
         fun close() {
             stopWatchingLayout()
+            cancelDetection()
             request?.cancel()
             request = null
             translations = null
-            with(bar) {
+            if (barState == BarState.SHOWN) with(bar) {
                 dispose()
                 (parent as? ViewGroup)?.removeView(this)
             }
@@ -462,5 +535,9 @@ internal class MailTranslationHook(
         stopped = true
         main.removeCallbacksAndMessages(null)
         return true
+    }
+
+    private companion object {
+        const val DETECTION_TIMEOUT_MS = 100L
     }
 }

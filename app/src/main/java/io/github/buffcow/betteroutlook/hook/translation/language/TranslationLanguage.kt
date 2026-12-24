@@ -71,6 +71,16 @@ internal enum class TranslationLanguage(val tag: String, val nativeName: String,
                 ?: firstSupported(Resources.getSystem().configuration.locales)
                 ?: ENGLISH
 
+        // Defaults for the UI locale must not turn an ambiguous source into a match.
+        fun fromDetectedLocale(locale: Locale): TranslationLanguage? = with(locale) {
+            when {
+                language == "zh" && script != "Hans" && script != "Hant" -> null
+                language == "sr" && script != "Cyrl" && script != "Latn" -> null
+                language == "pt" && country != "BR" && country != "PT" -> null
+                else -> match(this)
+            }
+        }
+
         private fun firstSupported(locales: LocaleList): TranslationLanguage? {
             for (index in 0 until locales.size()) {
                 match(locales[index])?.let { return it }

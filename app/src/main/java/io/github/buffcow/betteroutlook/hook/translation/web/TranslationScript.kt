@@ -80,12 +80,36 @@ internal class TranslationScript {
     """
     )
 
+    // Read only the original body. Sampling must never restore or replace a user's translation.
+    fun sample() = script(
+        """
+        $CHECK_DOCUMENT
+        if (root !== state.root || state.painted) return -1;
+        $MESSAGE_TEXT
+        const limit = 1500;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let sample = '';
+        let visited = 0;
+        let node;
+        while (sample.length < limit && visited++ < 2048 && (node = walker.nextNode())) {
+            const text = node.data.slice(0, limit).trim();
+            if (!translatable(node, text) || node.parentElement.closest('.gmail_signature,#Signature')) continue;
+            const part = text.replace(/(?:https?:\/\/|mailto:)\S+|(?:^|\s)[^\s@]+@\S+/gi, ' ')
+                .replace(/\s+/g, ' ').trim();
+            if (!part) continue;
+            if (sample) sample += ' ';
+            sample += part.slice(0, limit - sample.length);
+        }
+        return [sample.replace(/[\uD800-\uDBFF]$/, '').trim()];
+    """
+    )
+
     fun extract() = script(
         """
         $CHECK_DOCUMENT
         if (root !== state.root) return -1;
         state.restore();
-        $VISIBLE_TEXT
+        $MESSAGE_TEXT
         state.collect = root => {
             const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
             const nodes = [];
@@ -94,8 +118,7 @@ internal class TranslationScript {
             while ((node = walker.nextNode())) {
                 const original = node.data;
                 const text = original.trim();
-                if (!/\p{L}/u.test(text) || /^(?:https?:\/\/|mailto:|[^\s@]+@)/i.test(text)) continue;
-                if (!visible(node)) continue;
+                if (!translatable(node, text)) continue;
                 size += text.length;
                 if (size > 40000 || nodes.length >= 512 || text.length > 6000) return null;
                 nodes.push([node, original]);
@@ -210,6 +233,12 @@ internal class TranslationScript {
                 if (!parent.getClientRects().length || getComputedStyle(parent).visibility !== 'visible') return false;
                 return !parent.checkVisibility || parent.checkVisibility({checkOpacity:true, checkVisibilityCSS:true});
             };
+        """
+
+        const val MESSAGE_TEXT = """
+            $VISIBLE_TEXT
+            const translatable = (node, text) =>
+                /\p{L}/u.test(text) && !/^(?:https?:\/\/|mailto:|[^\s@]+@)/i.test(text) && visible(node);
         """
 
         const val BILINGUAL = """

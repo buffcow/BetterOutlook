@@ -48,6 +48,14 @@ internal class TranslationSettingsDialog(
         if (!it) selectedForm?.cancelPending()
         updateForm()
     }
+    private val hideSameLanguage = controls.SwitchRow(
+        owner, strings[R.string.translation_hide_same_language], settings.hideSameLanguageBar,
+        strings[R.string.translation_hide_same_language_summary],
+    ).apply { isEnabled = settings.detectMessageLanguage }
+    private val detectLanguage = controls.SwitchRow(
+        owner, strings[R.string.translation_detect_language], settings.detectMessageLanguage,
+        strings[R.string.translation_detect_language_summary],
+    ) { hideSameLanguage.isEnabled = it }
     private val earlyBar = controls.SwitchRow(
         owner, strings[R.string.translation_show_bar_early], settings.showTranslationBarEarly,
         strings[R.string.translation_show_bar_early_summary],
@@ -73,7 +81,7 @@ internal class TranslationSettingsDialog(
         owner, strings[R.string.translation_cache], settings.cacheTranslations,
         strings[R.string.translation_cache_summary],
     )
-    private val switches = listOf(enabled, earlyBar, bilingual, cache)
+    private val switches = listOf(enabled, detectLanguage, hideSameLanguage, earlyBar, bilingual, cache)
     private val notice = TextView(owner).apply { textSize = 13f }
     private val status = statusView()
     private var selectedTarget = settings.translationTarget
@@ -151,6 +159,8 @@ internal class TranslationSettingsDialog(
                     gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             })
+            addView(detectLanguage.view, MATCH_PARENT, WRAP_CONTENT)
+            addView(hideSameLanguage.view, MATCH_PARENT, WRAP_CONTENT)
             addView(earlyBar.view, MATCH_PARENT, WRAP_CONTENT)
             addView(bilingual.view, MATCH_PARENT, WRAP_CONTENT)
             addView(cache.view, MATCH_PARENT, WRAP_CONTENT)
@@ -248,6 +258,8 @@ internal class TranslationSettingsDialog(
         val target = selectedTarget
         val resolved = target ?: TranslationLanguage.automatic(owner)
         val buildEngine = selectedForm?.snapshot()
+        val detectMessageLanguage = detectLanguage.isChecked
+        val hideSameLanguageBar = hideSameLanguage.isChecked
         val showBoth = bilingual.isChecked
         val showBarEarly = earlyBar.isChecked
         val cacheTranslations = cache.isChecked
@@ -263,7 +275,14 @@ internal class TranslationSettingsDialog(
             if (testOnly) {
                 status.success(strings[R.string.translation_test_success])
             } else {
-                settings.saveTranslation(engine, target, showBoth, showBarEarly, cacheTranslations)
+                settings.saveTranslation(
+                    engine, target,
+                    detectMessageLanguage = detectMessageLanguage,
+                    hideSameLanguageBar = hideSameLanguageBar,
+                    bilingual = showBoth,
+                    showBarEarly = showBarEarly,
+                    cacheTranslations = cacheTranslations,
+                )
                 refresh()
                 dialog.dismiss()
             }
@@ -293,7 +312,7 @@ internal class TranslationSettingsDialog(
     }
 
     private fun setBusy(busy: Boolean) {
-        switches.forEach { it.isEnabled = !busy }
+        switches.forEach { it.isEnabled = !busy && (it !== hideSameLanguage || detectLanguage.isChecked) }
         targetPicker.button.isEnabled = !busy
         test.isEnabled = !busy
         clearCache.isEnabled = !busy

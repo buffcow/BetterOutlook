@@ -68,6 +68,8 @@ internal class FeatureSettings(loader: ClassLoader) {
 
     // An absent preference follows the host locale, even after the user changes Outlook's language.
     val translationTarget get() = TranslationLanguage.fromTag(store?.getString(TRANSLATION_TARGET, null))
+    val detectMessageLanguage get() = store?.getBoolean(DETECT_MESSAGE_LANGUAGE, false) ?: false
+    val hideSameLanguageBar get() = store?.getBoolean(HIDE_SAME_LANGUAGE_BAR, false) ?: false
     val bilingual get() = store?.getBoolean(BILINGUAL, false) ?: false
     val showTranslationBarEarly get() = store?.getBoolean(SHOW_TRANSLATION_BAR_EARLY, false) ?: false
     val cacheTranslations get() = store?.getBoolean(CACHE_TRANSLATIONS, true) ?: true
@@ -80,6 +82,8 @@ internal class FeatureSettings(loader: ClassLoader) {
     fun saveTranslation(
         engine: TranslationEngine,
         target: TranslationLanguage?,
+        detectMessageLanguage: Boolean,
+        hideSameLanguageBar: Boolean,
         bilingual: Boolean,
         showBarEarly: Boolean,
         cacheTranslations: Boolean,
@@ -88,6 +92,8 @@ internal class FeatureSettings(loader: ClassLoader) {
             putString(TRANSLATION_ENGINE, engine.provider.id)
             putString(TRANSLATION_TARGET, target?.tag)
             engine.writeTo(this)
+            putBoolean(DETECT_MESSAGE_LANGUAGE, detectMessageLanguage)
+            putBoolean(HIDE_SAME_LANGUAGE_BAR, hideSameLanguageBar)
             putBoolean(BILINGUAL, bilingual)
             putBoolean(SHOW_TRANSLATION_BAR_EARLY, showBarEarly)
             putBoolean(CACHE_TRANSLATIONS, cacheTranslations)
@@ -109,6 +115,8 @@ internal class FeatureSettings(loader: ClassLoader) {
         set(value) = checkNotNull(store).edit().putBoolean(TRANSLATION_PREVIEW, value).apply()
 
     private companion object {
+        const val DETECT_MESSAGE_LANGUAGE = "detect_message_language"
+        const val HIDE_SAME_LANGUAGE_BAR = "hide_same_language_bar"
         const val BILINGUAL = "translation_bilingual"
         const val SHOW_TRANSLATION_BAR_EARLY = "show_translation_bar_early"
         const val CACHE_TRANSLATIONS = "cache_translations"

@@ -18,6 +18,8 @@ original APK untouched.
 | **Fix message scrolling**      | Lets the header and translation bar scroll out of view and restores momentum when swiping through long messages.       |        101         |
 | **Message translation**        | Translate messages with Microsoft Translator, Microsoft Azure or a custom AI provider. Switch engines in a message.    |        101         |
 | **Target language**            | Follow Outlook’s language, choose a fixed language for all accounts or change it for one message.                      |        101         |
+| **Detect message language**    | Use Android’s text classifier to identify the language of a message from a sample of its body.                         |        101         |
+| **Hide the translation bar**   | Hide the bar when the message language matches the target. Simplified and Traditional Chinese count as different.      |        101         |
 | **Microsoft Translator**       | Translate messages with the default engine without entering an API key.                                                |        101         |
 | **Bilingual view**             | Show translations below the original paragraphs or display only the translation. Switch views without a new request.   |        101         |
 | **Show translation bar early** | Show the translation bar as soon as the message text is visible, even while images are loading.                        |        101         |
@@ -50,6 +52,12 @@ Settings apply to all accounts. Switching to Microsoft Translator preserves both
 the keys for custom AI and Azure. Leave the key blank to reuse it for the same engine and endpoint. Disabling translation
 keeps your settings. **Clear engine** removes only the selected AI or Azure configuration.
 
+To hide the translation bar for messages in your target language, turn on **Detect message language**, then **Hide the bar for
+matching languages**, and tap **Save**. Both switches are off by default. BetterOutlook checks
+the message only when both are on. Detection depends on Android’s text classifier and does not contact your
+translation provider. If detection fails, times out or gives an uncertain result, the bar stays visible.
+This includes cases where Android cannot distinguish Simplified from Traditional Chinese.
+
 Tap the language name or its arrow above a message to change the target for that message only. Tap **Translate**
 to start. You can cancel or retry a request. Use **…** to switch between **Translation only** and **Bilingual**
 or pick another engine. Changing the language or engine restores the original and waits for another tap on **Translate**. Tap
@@ -81,7 +89,7 @@ BetterOutlook follows Outlook’s language settings. English strings live in `re
 `res/values-zh/strings.xml`. After a successful hot reload, newly opened screens read strings from the updated module APK.
 
 On **Xposed API 101**, restart Outlook after each module update. **API 102 or later** supports automatic hot reload.
-Before installing an update, close Outlook’s settings, messages with a translation bar and any **Mark all as read**
+Before installing an update, close Outlook’s settings, any open messages and any **Mark all as read**
 confirmation. Let pending translation requests finish. If the module declines the reload or the previous version lacks
 hot reload support, restart Outlook once.
 
