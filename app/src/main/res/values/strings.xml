@@ -22,6 +22,12 @@
     <string name="translation_default_bilingual">Show both languages by default</string>
     <string name="translation_show_bar_early">Show translation bar early</string>
     <string name="translation_show_bar_early_summary">Show the bar as soon as the text is visible, even while images are loading.</string>
+    <string name="translation_cache">Cache translations</string>
+    <string name="translation_cache_summary">Keep encrypted translations on this device for up to 7 days to avoid repeat requests.</string>
+    <string name="translation_clear_cache">Clear translation cache</string>
+    <string name="translation_clearing_cache">Clearing translation cache…</string>
+    <string name="translation_cache_cleared">Translation cache cleared for all accounts.</string>
+    <string name="translation_cache_clear_failed">Could not clear the entire translation cache. Try again.</string>
     <string name="translation_api_url">API URL</string>
     <string name="translation_api_url_example" translatable="false">https://api.openai.com/v1</string>
     <string name="translation_api_key" translatable="false">API Key</string>
@@ -40,8 +46,8 @@
     <string name="translation_clear_engine">Clear engine</string>
     <string name="translation_ai_notice">Enter an OpenAI-compatible API URL. Choosing a model requests the model list from this URL.</string>
     <string name="translation_azure_notice">Enter the region for regional or multi-service resources.</string>
-    <string name="translation_edge_notice">No Azure key required. This unofficial Edge translation endpoint may be rate limited or become unavailable. Microsoft receives message text when you tap Translate. Testing sends only a sample sentence. Settings apply to all accounts.</string>
-    <string name="translation_notice">%1$s Save each engine separately for all accounts. The selected provider receives message text for translation or a sample for testing. Charges may apply.</string>
+    <string name="translation_edge_notice">No Azure key required. This unofficial Edge translation endpoint may be rate limited or become unavailable. Microsoft receives message text when a new translation is needed. Testing sends only a sample sentence. Settings apply to all accounts.</string>
+    <string name="translation_notice">%1$s Save each engine separately for all accounts. The provider receives message text for new translations or a sample for testing. Charges may apply.</string>
     <string name="translation_models_credentials">Enter the URL and key, or type a model ID</string>
     <string name="translation_models_loading">Loading models…</string>
     <string name="translation_models_empty">No models found</string>

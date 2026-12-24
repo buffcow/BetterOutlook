@@ -24,6 +24,8 @@ internal class OpenAICompatibleEngine private constructor(
 ) : TranslationEngine(Companion, maxSegments = 48, maxCharacters = 3500) {
     private val endpoint by lazy { endpointFor(address) }
 
+    override val cacheParameters get() = listOf(endpoint.toExternalForm(), model, INSTRUCTIONS, encrypted)
+
     override fun requestHeaders() = authorization(TranslationCredential.decrypt(encrypted, endpoint))
 
     override fun translateBatch(

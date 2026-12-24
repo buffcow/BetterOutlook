@@ -195,7 +195,8 @@ internal class NativeSettingsDialog(
             outlookResourceId("ic_fluent_chevron_${direction}_20_regular", "drawable")
         }
         val title = callback(navigation.parameterTypes[8]) {
-            titleText.invokeUnwrapped(null, label, null, 0L, null, it[0], 0, 14)
+            val color = controls.titleColor(it[0])
+            titleText.invokeUnwrapped(null, label, null, color ?: 0L, null, it[0], 0, if (color == null) 14 else 10)
         }
         val trailing = callback(navigation.parameterTypes[6]) {
             if (icon != 0 && rowIcon != null) {

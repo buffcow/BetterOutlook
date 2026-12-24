@@ -19,6 +19,8 @@ internal class AzureTranslatorEngine private constructor(
     val region: String,
     private val encrypted: String,
 ) : MicrosoftTranslationEngine(Companion, endpoint) {
+    override val cacheParameters get() = super.cacheParameters + listOf(region, encrypted)
+
     override fun requestHeaders() = buildMap {
         put("Ocp-Apim-Subscription-Key", TranslationCredential.decrypt(encrypted, endpoint))
         if (region.isNotEmpty()) put("Ocp-Apim-Subscription-Region", region)

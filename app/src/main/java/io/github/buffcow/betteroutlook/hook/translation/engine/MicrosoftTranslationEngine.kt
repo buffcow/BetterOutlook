@@ -18,6 +18,8 @@ internal abstract class MicrosoftTranslationEngine(
     maxSegments: Int = Int.MAX_VALUE,
     maxCharacters: Int = Int.MAX_VALUE,
 ) : TranslationEngine(provider, maxSegments, maxCharacters) {
+    override val cacheParameters get() = listOf(endpoint.toExternalForm())
+
     protected abstract fun encode(texts: List<String>): JSONArray
 
     protected abstract fun httpError(code: Int): TranslationFailure

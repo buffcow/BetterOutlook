@@ -12,14 +12,17 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.annotation.StringRes
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.settings.NativeSettingsRows
+import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.ui.form.EngineForm
 import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.dp
+import io.github.buffcow.betteroutlook.resource.outlookColor
 
 /**
  * Edits the default translation engine and display mode without exposing stored keys in the form.
@@ -50,11 +53,6 @@ internal class TranslationSettingsDialog(
     private val form = LinearLayout(owner).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, 0, 0, owner.dp(4))
-        addView(earlyBar.view, MATCH_PARENT, WRAP_CONTENT)
-        addInsetView(TextView(owner).apply {
-            text = strings[R.string.translation_default_engine]
-            textSize = 14f
-        })
     }
     private val engines = RadioGroup(owner).apply {
         TranslationProvider.entries.forEach { provider ->
@@ -69,23 +67,50 @@ internal class TranslationSettingsDialog(
         }
     }
     private val bilingual = controls.SwitchRow(owner, strings[R.string.translation_default_bilingual], settings.bilingual)
-    private val switches = listOf(enabled, earlyBar, bilingual)
+    private val cache = controls.SwitchRow(
+        owner, strings[R.string.translation_cache], settings.cacheTranslations,
+        strings[R.string.translation_cache_summary],
+    )
+    private val switches = listOf(enabled, earlyBar, bilingual, cache)
     private val notice = TextView(owner).apply { textSize = 13f }
-    private val status = TranslationStatusView(owner).apply {
-        setPadding(0, owner.dp(6), 0, owner.dp(6))
-    }
-    private val test = Button(owner, null, android.R.attr.borderlessButtonStyle).apply {
-        text = strings[R.string.translation_test]
-        isAllCaps = false
-        setOnClickListener { submit(testOnly = true) }
+    private val status = statusView()
+    private val cacheStatus = statusView().apply { visibility = View.GONE }
+    private val test = actionButton(R.string.translation_test) { submit(testOnly = true) }
+    private val clearCache = actionButton(R.string.translation_clear_cache) {
+        val context = owner.applicationContext
+        runTask(R.string.translation_clearing_cache, cacheStatus, {
+            runCatching { TranslationCache.clear(context) }.isSuccess
+        }) { cleared ->
+            if (cleared) cacheStatus.success(strings[R.string.translation_cache_cleared])
+            else cacheStatus.failure(strings[R.string.translation_cache_clear_failed])
+        }
     }
     private lateinit var dialog: AlertDialog
     private var task: TranslationClient.Task? = null
 
-    private fun LinearLayout.addInsetView(child: View) {
+    private fun statusView() = TranslationStatusView(owner).apply {
+        setPadding(0, owner.dp(6), 0, owner.dp(6))
+    }
+
+    private fun actionButton(@StringRes label: Int, action: () -> Unit) =
+        Button(owner, null, android.R.attr.borderlessButtonStyle).apply {
+            text = strings[label]
+            isAllCaps = false
+            setOnClickListener { action() }
+        }
+
+    private fun LinearLayout.addDivider() {
+        val color = owner.outlookColor("outlook_app_divider")
+        addInsetView(View(owner).apply {
+            setBackgroundColor(color ?: notice.currentTextColor)
+            if (color == null) alpha = 0.12f
+        }, owner.dp(1))
+    }
+
+    private fun LinearLayout.addInsetView(child: View, height: Int = WRAP_CONTENT) {
         // Match the 16 dp of horizontal padding built into Outlook's toggle rows.
         val inset = owner.dp(16)
-        addView(child, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        addView(child, LinearLayout.LayoutParams(MATCH_PARENT, height).apply {
             setMargins(inset, 0, inset, 0)
         })
     }
@@ -102,8 +127,20 @@ internal class TranslationSettingsDialog(
             }
         }
         with(form) {
-            addInsetView(engines)
+            addDivider()
+            addView(earlyBar.view, MATCH_PARENT, WRAP_CONTENT)
             addView(bilingual.view, MATCH_PARENT, WRAP_CONTENT)
+            addView(cache.view, MATCH_PARENT, WRAP_CONTENT)
+            addInsetView(clearCache)
+            addInsetView(cacheStatus)
+            addDivider()
+
+            addInsetView(TextView(owner).apply {
+                text = strings[R.string.translation_default_engine]
+                textSize = 14f
+                setPadding(0, owner.dp(8), 0, 0)
+            })
+            addInsetView(engines)
             forms.values.forEach { fields ->
                 with(fields) {
                     bind(status::clear)
@@ -177,7 +214,6 @@ internal class TranslationSettingsDialog(
 
     private fun submit(testOnly: Boolean) {
         if (task != null) return
-        selectedForm?.cancelPending()
         if (!enabled.isChecked) {
             settings.translationEnabled = false
             refresh()
@@ -188,27 +224,41 @@ internal class TranslationSettingsDialog(
         val buildEngine = selectedForm?.snapshot()
         val showBoth = bilingual.isChecked
         val showBarEarly = earlyBar.isChecked
-        setBusy(true)
-        status.info(strings[if (testOnly) R.string.translation_testing else R.string.translation_saving])
-        task = settings.translationClient.submit({
+        val cacheTranslations = cache.isChecked
+        val progress = if (testOnly) R.string.translation_testing else R.string.translation_saving
+        runTask(progress, status, {
             val engine = buildEngine?.invoke() ?: checkNotNull(settings.translationEngine(provider))
             if (testOnly) engine.translate(this, listOf("Hello, how are you?"))
             engine
-        }) completed@{ result ->
+        }) { engine ->
+            if (testOnly) {
+                status.success(strings[R.string.translation_test_success])
+            } else {
+                settings.saveTranslation(engine, showBoth, showBarEarly, cacheTranslations)
+                refresh()
+                dialog.dismiss()
+            }
+        }
+    }
+
+    private fun <T> runTask(
+        @StringRes progress: Int,
+        feedback: TranslationStatusView,
+        work: TranslationClient.Task.() -> T,
+        onSuccess: (T) -> Unit,
+    ) {
+        if (task != null) return
+        selectedForm?.cancelPending()
+        setBusy(true)
+        cacheStatus.visibility = if (feedback === cacheStatus) View.VISIBLE else View.GONE
+        feedback.info(strings[progress])
+        task = settings.translationClient.submit(work) completed@{ result ->
             task = null
             if (!dialog.isShowing || owner.run { isDestroyed || isFinishing }) return@completed
             setBusy(false)
             result.fold(
-                onSuccess = { engine ->
-                    if (testOnly) {
-                        status.success(strings[R.string.translation_test_success])
-                    } else {
-                        settings.saveTranslation(engine, showBoth, showBarEarly)
-                        refresh()
-                        dialog.dismiss()
-                    }
-                },
-                onFailure = { status.failure(TranslationClient.failure(it).description(strings)) },
+                onSuccess = onSuccess,
+                onFailure = { feedback.failure(TranslationClient.failure(it).description(strings)) },
             )
         }
     }
@@ -216,6 +266,7 @@ internal class TranslationSettingsDialog(
     private fun setBusy(busy: Boolean) {
         switches.forEach { it.isEnabled = !busy }
         test.isEnabled = !busy
+        clearCache.isEnabled = !busy
         forms.values.forEach { it.setBusy(busy) }
         with(engines) {
             for (index in 0 until childCount) getChildAt(index).isEnabled = !busy

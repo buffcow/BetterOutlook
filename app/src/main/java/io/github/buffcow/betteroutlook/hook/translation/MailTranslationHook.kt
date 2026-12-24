@@ -12,6 +12,7 @@ import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.HookInstaller
 import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
+import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
@@ -326,6 +327,10 @@ internal class MailTranslationHook(
                 display(null)
                 return
             }
+            val selected = engine
+            val cache = if (settings.cacheTranslations) {
+                with(message) { TranslationCache(view.context.applicationContext, account, id, selected) }
+            } else null
             bar.loading()
             evaluate(script.extract()) { value ->
                 if (value == "-1") return@evaluate rebind()
@@ -341,8 +346,9 @@ internal class MailTranslationHook(
                     bar.failure(TranslationFailure(R.string.translation_error_empty))
                     return@evaluate
                 }
-                val selected = engine
-                request = settings.translationClient.submit({ selected.translate(this, texts) }) { result ->
+                request = settings.translationClient.submit({
+                    cache?.translate(this, texts) ?: selected.translate(this, texts)
+                }) { result ->
                     request = null
                     runAction {
                         if (!current()) schedule(view)

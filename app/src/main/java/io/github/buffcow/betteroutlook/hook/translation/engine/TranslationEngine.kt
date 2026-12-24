@@ -24,6 +24,9 @@ internal abstract class TranslationEngine(
     /** Stages provider-specific settings without changing other providers or committing the editor. */
     open fun writeTo(editor: SharedPreferences.Editor) = Unit
 
+    /** Configuration fields included in the cache digest alongside the provider ID. Never supply plaintext keys. */
+    abstract val cacheParameters: List<String>
+
     /**
      * Processes [texts] in order on the worker that owns [task]. A single long segment
      * stays intact so every returned item still corresponds to exactly one original node.
@@ -49,8 +52,7 @@ internal abstract class TranslationEngine(
             if (result.size != end - start) throw TranslationFailure.invalid()
             for (value in result) {
                 task.ensureActive()
-                outputSize += value.length
-                if (value.isBlank() || outputSize > MAX_OUTPUT_CHARS) throw TranslationFailure.invalid()
+                outputSize = checkedOutputSize(outputSize, value)
                 translated.add(value)
             }
         }
@@ -71,7 +73,13 @@ internal abstract class TranslationEngine(
         offset: Int,
     ): List<String>
 
-    private companion object {
-        const val MAX_OUTPUT_CHARS = 160_000
+    companion object {
+        private const val MAX_OUTPUT_CHARS = 160_000
+
+        /** Applies the same per-segment and total output limits to fresh and cached results. */
+        fun checkedOutputSize(previous: Int, text: String): Int {
+            if (text.isBlank() || text.length > MAX_OUTPUT_CHARS - previous) throw TranslationFailure.invalid()
+            return previous + text.length
+        }
     }
 }

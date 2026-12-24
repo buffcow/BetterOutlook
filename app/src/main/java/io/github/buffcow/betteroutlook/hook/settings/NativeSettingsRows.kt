@@ -18,16 +18,33 @@ import io.github.buffcow.betteroutlook.resource.outlookResourceId
 internal class NativeSettingsRows(loader: ClassLoader, private val compose: OutlookCompose) {
     val items: Class<*> = loader.loadClass("com.microsoft.office.outlook.settingsui.compose.ui.SettingsListItemKt")
     private val text = loader.loadClass("f3.im").findMethod("d", 21)
+    private val primaryText = runCatching { resolvePrimaryText(loader) }
+        .onFailure { logError("Unable to resolve Outlook's primary text color", it) }.getOrNull()
+
+    // Use the composable title overload. The String overload inherits the dialog's content color.
     private val toggle = items.declaredMethods.single { method ->
         with(method) {
-            name == "SettingsListItemToggle" && parameterCount == 17 && parameterTypes[2] == String::class.java
+            name == "SettingsListItemToggle" && parameterCount == 16 && parameterTypes[2] == parameterTypes[8]
         }
     }.apply { isAccessible = true }
 
-    fun drawText(value: String, composer: Any?) {
+    private fun resolvePrimaryText(loader: ClassLoader): (Any?) -> Long {
+        val theme = loader.loadClass("com.microsoft.office.outlook.uicomposekit.theme.OutlookTheme")
+        val instance = theme.getField("INSTANCE").get(null)
+        val colors = theme.findMethod("getSemanticColors", 2)
+        val primary = colors.returnType.declaredMethods.single {
+            with(it) { name.startsWith("getPrimaryText-") && parameterCount == 0 && returnType == Long::class.java }
+        }
+        // Resolve on each composition so the title follows Outlook's light and dark themes.
+        return { composer -> primary.invokeUnwrapped(colors.invokeUnwrapped(instance, composer, 6)) as Long }
+    }
+
+    fun titleColor(composer: Any?): Long? = primaryText?.invoke(composer)
+
+    fun drawText(value: String, composer: Any?, color: Long? = null) {
         text.invokeUnwrapped(
-            null, value, null, 0L, 0L, null, null, null, 0L, null, null, 0L,
-            0, false, 0, 0, null, null, composer, 0, 0, 0x3FFFE
+            null, value, null, color ?: 0L, 0L, null, null, null, 0L, null, null, 0L,
+            0, false, 0, 0, null, null, composer, 0, 0, if (color == null) 0x3FFFE else 0x3FFFA
         )
     }
 
@@ -40,16 +57,20 @@ internal class NativeSettingsRows(loader: ClassLoader, private val compose: Outl
         onChange: (Boolean) -> Unit,
     ): Unit = with(compose) {
         val onCheckedChange = callback(toggle.parameterTypes[1]) { if (enabled) onChange(it[0] as Boolean) }
-        // Parameter 8 is the visible secondaryText slot. Parameter 9 only sets accessibility semantics.
+        val title = callback(toggle.parameterTypes[2]) {
+            drawText(label, it[0], if (enabled) titleColor(it[0]) else null)
+        }
+        // Parameter 8 is the visible secondaryText slot. Parameter 9 only sets accessibility semantics
+        // in the String overload, and is trailing content in this overload.
         val secondaryText = summary?.let { value ->
             callback(toggle.parameterTypes[8]) { drawText(value, it[0]) }
         }
         // Keep parameter 5 explicit so a busy form can disable the row without hiding its switch.
-        val defaults = if (secondaryText == null) 0x1FD8 else 0x1ED8
+        val defaults = if (secondaryText == null) 0xFD8 else 0xED8
         // Supply checked, onCheckedChange and title. Outlook owns row semantics and switch styling.
         toggle.invokeUnwrapped(
-            null, checked, onCheckedChange, label, null, null, enabled, true, null, secondaryText, null, null,
-            null, null, composer, 0, 0, defaults
+            null, checked, onCheckedChange, title, null, null, enabled, true, null, secondaryText,
+            null, null, null, composer, 0, 0, defaults
         )
     }
 

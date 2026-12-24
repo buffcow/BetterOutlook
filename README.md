@@ -20,6 +20,7 @@ original APK untouched.
 | **Microsoft Translator**       | Translate messages with the default engine without entering an API key.                                                |        101         |
 | **Bilingual view**             | Show translations below the original paragraphs or display only the translation. Switch views without a new request.   |        101         |
 | **Show translation bar early** | Show the translation bar as soon as the message text is visible, even while images are loading.                        |        101         |
+| **Cache translations**         | Reuse encrypted translations on this device for up to 7 days, even after reopening a message.                          |        101         |
 | **BetterOutlook settings**     | Open **Settings → More → BetterOutlook** to manage features and configure message translation.                         |        101         |
 
 Marking a folder as read affects the entire folder, including **Focused** and **Other** and messages that haven’t been
@@ -49,7 +50,16 @@ Tap **Translate** above a message. You can cancel or retry a request. Use **…*
 and **Bilingual** or pick another engine for this message. Switching engines restores
 the original and waits for another tap on **Translate**. Tap **Show original** to remove the translation.
 
-Only translate mail you can share with your provider. Tapping **Translate** sends body text, which may include quotes or
+**Cache translations** is on by default. After showing the original or reopening a message, tap **Translate** again.
+If the account, message, extracted text and engine configuration match, BetterOutlook reuses the translation without
+contacting the provider. **Test connection** always contacts the provider.
+
+BetterOutlook encrypts translations in Outlook’s private cache. Entries expire after 7 days. The cache holds up to
+200 entries or 10 MiB, whichever limit comes first. Android may remove them sooner. Turn off **Cache translations**
+and tap **Save** to stop reading and writing entries. **Clear translation cache** immediately removes cached translations
+for all accounts without changing engine settings.
+
+Only translate mail you can share with your provider. A new translation sends body text, which may include quotes or
 signatures. The module skips attachments, truncated messages, interactive cards and messages Outlook prevents you from copying.
 Long messages may use multiple requests. Custom AI and Azure may charge for tests and translations.
 Cancelling cannot recall text already sent.

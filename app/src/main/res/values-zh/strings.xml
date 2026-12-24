@@ -22,6 +22,12 @@
     <string name="translation_default_bilingual">默认双语对照</string>
     <string name="translation_show_bar_early">提前显示翻译栏</string>
     <string name="translation_show_bar_early_summary">正文可读时就显示翻译栏，无需等待图片加载完成。</string>
+    <string name="translation_cache">缓存译文</string>
+    <string name="translation_cache_summary">在本机加密保存译文，7 天内再次翻译同一封邮件时可减少重复请求。</string>
+    <string name="translation_clear_cache">清空翻译缓存</string>
+    <string name="translation_clearing_cache">正在清空翻译缓存…</string>
+    <string name="translation_cache_cleared">已清空所有账号的翻译缓存</string>
+    <string name="translation_cache_clear_failed">未能清空全部翻译缓存，请重试</string>
     <string name="translation_api_url">API 地址</string>
     <string name="translation_api_key_hint">输入密钥</string>
     <string name="translation_api_key_saved">地址不变时留空沿用已保存的密钥</string>
@@ -38,8 +44,8 @@
     <string name="translation_clear_engine">清除此引擎</string>
     <string name="translation_ai_notice">请填写兼容 OpenAI 的接口地址，选择模型时会向此地址请求列表。</string>
     <string name="translation_azure_notice">区域资源或多服务资源需填写区域代码。</string>
-    <string name="translation_edge_notice">无需 Azure 密钥。使用 Edge 网页翻译接口，可能限流或失效。点「翻译」会向微软发送邮件正文，测试只发送示例短句。所有账号共用此设置。</string>
-    <string name="translation_notice">%1$s每次只保存当前引擎，所有账号共用。翻译会向所选服务发送邮件正文，测试只发送示例短句，可能产生费用。</string>
+    <string name="translation_edge_notice">无需 Azure 密钥。使用 Edge 网页翻译接口，可能限流或失效。需要新译文时会向微软发送邮件正文，测试只发送示例短句。所有账号共用此设置。</string>
+    <string name="translation_notice">%1$s每次只保存当前引擎，所有账号共用。需要新译文时会向所选服务发送邮件正文，测试只发送示例短句，可能产生费用。</string>
     <string name="translation_models_credentials">请先填写地址和密钥，也可手动输入模型</string>
     <string name="translation_models_loading">正在获取模型…</string>
     <string name="translation_models_empty">未找到可用模型</string>
