@@ -18,6 +18,8 @@ import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvid
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
 import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.dp
+import io.github.buffcow.betteroutlook.resource.outlookColor
+import io.github.buffcow.betteroutlook.resource.outlookErrorColor
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
 
 /**
@@ -29,9 +31,10 @@ import io.github.buffcow.betteroutlook.resource.outlookResourceId
  */
 internal class TranslationBar(context: Context) : LinearLayout(context) {
     private val strings = ModuleResources.from(context)
-    private val accent = context.outlookResourceId("brand_foreground_1", "color").takeIf { it != 0 }
-        ?.let { context.getColor(it) } ?: TextView(context).currentTextColor
+    private val accent = context.outlookColor("brand_foreground_1") ?: TextView(context).currentTextColor
     private val label = textView("TextAppearance.Outlook.Body2")
+    private val normalColors = label.textColors
+    private val errorColors = context.outlookErrorColor?.let { ColorStateList.valueOf(it) } ?: normalColors
     private val action = textView("TextAppearance.Outlook.Body2Strong").apply {
         setTextColor(accent)
         setPaddingRelative(context.dp(12), 0, 0, 0)
@@ -140,11 +143,15 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         options.isEnabled = false
     }
 
-    fun failure(error: TranslationFailure) = show(error.description(strings), strings[R.string.translation_retry])
+    fun failure(error: TranslationFailure) =
+        show(error.description(strings), strings[R.string.translation_retry], errorColors)
 
-    private fun show(title: String, button: String) {
+    private fun show(title: String, button: String, labelColors: ColorStateList = normalColors) {
         options.isEnabled = true
-        label.text = title
+        with(label) {
+            setTextColor(labelColors)
+            text = title
+        }
         action.text = button
         contentDescription = strings.getString(R.string.translation_bar_description, title, button)
     }

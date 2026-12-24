@@ -2,16 +2,15 @@ package io.github.buffcow.betteroutlook.hook.translation.ui.form
 
 import android.app.Activity
 import android.text.InputType
-import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.EditText
 import android.widget.ImageButton
-import android.widget.TextView
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.translation.engine.OpenAICompatibleEngine
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
+import io.github.buffcow.betteroutlook.hook.translation.ui.TranslationStatusView
 import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
 
@@ -44,9 +43,8 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         threshold = 1
         setText(saved?.model.orEmpty(), false)
     }
-    private val modelStatus = TextView(owner).apply {
+    private val modelStatus = TranslationStatusView(owner).apply {
         textSize = 13f
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         view.addView(this)
     }
     private var discovery: TranslationClient.Task? = null
@@ -81,7 +79,7 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         discovery?.cancel()
         discovery = null
         model.dismissDropDown()
-        modelStatus.text = ""
+        modelStatus.clear()
     }
 
     private fun showModels() {
@@ -94,10 +92,10 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         val secret = key.inputValue()
         val previous = saved
         if (url.isEmpty() || (secret.isEmpty() && previous == null)) {
-            modelStatus.text = strings[R.string.translation_models_credentials]
+            modelStatus.info(strings[R.string.translation_models_credentials])
             return
         }
-        modelStatus.text = strings[R.string.translation_models_loading]
+        modelStatus.info(strings[R.string.translation_models_loading])
         val initial = model.text.toString()
         discovery = client.submit({ OpenAICompatibleEngine.models(this, url, secret, previous) }) loaded@{ result ->
             discovery = null
@@ -106,9 +104,9 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
             if (choices.isEmpty()) {
                 val reason = result.exceptionOrNull()?.let { TranslationClient.failure(it).description(strings) }
                     ?: strings[R.string.translation_models_empty]
-                modelStatus.text = strings.getString(R.string.translation_models_manual, reason)
+                modelStatus.failure(strings.getString(R.string.translation_models_manual, reason))
             } else {
-                modelStatus.text = ""
+                modelStatus.clear()
                 if (model.run { hasFocus() && text.toString() == initial }) openDropdown()
             }
         }

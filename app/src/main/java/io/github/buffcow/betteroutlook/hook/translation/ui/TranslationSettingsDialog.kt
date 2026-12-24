@@ -72,8 +72,7 @@ internal class TranslationSettingsDialog(
         isChecked = settings.bilingual
     }
     private val notice = TextView(owner).apply { textSize = 13f }
-    private val status = TextView(owner).apply {
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    private val status = TranslationStatusView(owner).apply {
         setPadding(0, owner.dp(6), 0, owner.dp(6))
     }
     private val test = Button(owner, null, android.R.attr.borderlessButtonStyle).apply {
@@ -91,7 +90,7 @@ internal class TranslationSettingsDialog(
             if (selectedProvider != provider) {
                 selectedForm?.cancelPending()
                 selectedProvider = provider
-                status.text = ""
+                status.clear()
                 updateForm()
             }
         }
@@ -100,7 +99,7 @@ internal class TranslationSettingsDialog(
             addView(bilingual, MATCH_PARENT, WRAP_CONTENT)
             forms.values.forEach { fields ->
                 with(fields) {
-                    bind { status.text = "" }
+                    bind(status::clear)
                     addView(view, MATCH_PARENT, WRAP_CONTENT)
                 }
             }
@@ -181,7 +180,7 @@ internal class TranslationSettingsDialog(
         val buildEngine = selectedForm?.snapshot()
         val showBoth = bilingual.isChecked
         setBusy(true)
-        status.text = strings[if (testOnly) R.string.translation_testing else R.string.translation_saving]
+        status.info(strings[if (testOnly) R.string.translation_testing else R.string.translation_saving])
         task = settings.translationClient.submit({
             val engine = buildEngine?.invoke() ?: checkNotNull(settings.translationEngine(provider))
             if (testOnly) engine.translate(this, listOf("Hello, how are you?"))
@@ -193,14 +192,14 @@ internal class TranslationSettingsDialog(
             result.fold(
                 onSuccess = { engine ->
                     if (testOnly) {
-                        status.text = strings[R.string.translation_test_success]
+                        status.success(strings[R.string.translation_test_success])
                     } else {
                         settings.saveTranslation(engine, showBoth)
                         refresh()
                         dialog.dismiss()
                     }
                 },
-                onFailure = { status.text = TranslationClient.failure(it).description(strings) },
+                onFailure = { status.failure(TranslationClient.failure(it).description(strings)) },
             )
         }
     }
