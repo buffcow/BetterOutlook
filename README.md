@@ -16,6 +16,7 @@ original APK untouched.
 | **Junk Email unread count** | Shows only unread messages in the Junk Email badge in the folder list and Favorites. Hides the badge at zero.          |        101         |
 | **Prefer Mark as Read**     | Shows **Mark as Read** when you select both read and unread messages in a mail list or search results.                 |        101         |
 | **Message translation**     | Translate into Simplified Chinese with Microsoft Translator or a custom AI provider. Switch engines within a message.  |        101         |
+| **Microsoft Translator**    | Translate messages with the default engine without entering an API key.                                                |        101         |
 | **Bilingual view**          | Show translations below the original paragraphs or display only the translation. Switch views without a new request.   |        101         |
 | **BetterOutlook settings**  | Open **Settings → More → BetterOutlook** to manage features and configure message translation.                         |        101         |
 
@@ -24,28 +25,32 @@ downloaded. In the unified inbox, it applies to all accounts. Outlook can’t un
 
 ### Message translation
 
-Open **Settings → More → BetterOutlook → Message translation**, enable translation and choose a default engine.
+Microsoft Translator is the default engine. To change it, open **Settings → More → BetterOutlook → Message translation**.
 
-- **Custom AI** uses an OpenAI-compatible API. Enter an HTTPS base URL such as `https://api.openai.com/v1` or the full
-  `/chat/completions` URL and an API key. Tap **Model** to fetch the provider’s `/models` list or type a model ID directly.
-  The model must be able to return translations as a JSON object.
-- **Microsoft Translator** uses the public Azure Translator endpoint. Enter your
+- **Microsoft Translator** uses Microsoft Edge’s translation service without an API key.
+  The [unofficial interface](https://github.com/c1375rick/BabelTower/blob/main/docs/architecture.md)
+  may throttle requests or stop working. A failed request never switches providers automatically.
+- **Microsoft Azure** uses the public Azure Translator endpoint. Enter your
   [subscription key](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/reference/authentication).
   Leave the region blank for a global resource. For regional or multi-service resources, enter the region code, such as
   `eastasia`.
+- **Custom AI** uses an OpenAI-compatible API. Enter an HTTPS base URL such as `https://api.openai.com/v1` or the full
+  `/chat/completions` URL and an API key. Tap **Model** to fetch the provider’s `/models` list or type a model ID directly.
+  The model must be able to return translations as a JSON object.
 
 **Test connection** translates a sample sentence using the current fields. Choose a default view and tap **Save**.
-Settings apply to all accounts. Save each engine separately. Android Keystore protects both keys. Leave the key blank
-to reuse it for the same engine and endpoint. Disabling translation keeps both configurations. **Clear engine** removes
-only the selected configuration.
+Settings apply to all accounts. Switching to Microsoft Translator preserves both saved keys. Android Keystore protects
+the keys for custom AI and Azure. Leave the key blank to reuse it for the same engine and endpoint. Disabling translation
+keeps your settings. **Clear engine** removes only the selected AI or Azure configuration.
 
 Tap **Translate** above a message. You can cancel or retry a request. Use **…** to switch between **Translation only**
-and **Bilingual** or pick another configured engine for this message. Switching engines restores the original and waits
-for another tap on **Translate**. Tap **Show original** to remove the translation.
+and **Bilingual** or pick another engine for this message. Switching engines restores
+the original and waits for another tap on **Translate**. Tap **Show original** to remove the translation.
 
 Only translate mail you can share with your provider. Tapping **Translate** sends body text, which may include quotes or
 signatures. The module skips attachments, truncated messages, interactive cards and messages Outlook prevents you from copying.
-Long messages may use multiple requests. Tests and translations may incur charges. Cancelling cannot recall text already sent.
+Long messages may use multiple requests. Custom AI and Azure may charge for tests and translations.
+Cancelling cannot recall text already sent.
 
 ## Compatibility
 

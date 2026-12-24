@@ -59,7 +59,7 @@ internal class FeatureSettings(loader: ClassLoader) {
 
     val translationClient = TranslationClient()
 
-    val translationEngine get() = store?.let { TranslationConfig.selected(it) } ?: Engine.OPEN_AI
+    val translationEngine get() = TranslationConfig.selected(store)
     val bilingual get() = store?.getBoolean(BILINGUAL, false) ?: false
 
     fun translationConfig(engine: Engine = translationEngine): TranslationConfig? =

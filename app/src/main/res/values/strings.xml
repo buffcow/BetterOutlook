@@ -12,8 +12,9 @@
 
     <string name="translation_enable">Enable translation</string>
     <string name="translation_default_engine">Default translator</string>
-    <string name="translation_engine_ai">Custom AI (OpenAI compatible)</string>
-    <string name="translation_engine_microsoft">Microsoft Translator (Azure)</string>
+    <string name="translation_engine_edge">Microsoft Translator</string>
+    <string name="translation_engine_microsoft">Microsoft Azure</string>
+    <string name="translation_engine_ai">Custom AI</string>
     <string name="translation_default_bilingual">Show both languages by default</string>
     <string name="translation_api_url">API URL</string>
     <string name="translation_api_url_example" translatable="false">https://api.openai.com/v1</string>
@@ -31,8 +32,9 @@
     <string name="translation_test">Test connection</string>
     <string name="translation_save">Save</string>
     <string name="translation_clear_engine">Clear engine</string>
-    <string name="translation_ai_notice">Choosing a model requests the model list.</string>
+    <string name="translation_ai_notice">Enter an OpenAI-compatible API URL. Choosing a model requests the model list from this URL.</string>
     <string name="translation_azure_notice">Enter the region for regional or multi-service resources.</string>
+    <string name="translation_edge_notice">No Azure key required. This unofficial Edge translation endpoint may be rate limited or become unavailable. Microsoft receives message text when you tap Translate. Testing sends only a sample sentence. Settings apply to all accounts.</string>
     <string name="translation_notice">%1$s Save each engine separately for all accounts. The selected provider receives message text for translation or a sample for testing. Charges may apply.</string>
     <string name="translation_models_credentials">Enter the URL and key, or type a model ID</string>
     <string name="translation_models_loading">Loading models…</string>
@@ -43,8 +45,6 @@
     <string name="translation_test_success">Connected. Translation response verified.</string>
 
     <string name="translation_options">Translation options</string>
-    <string name="translation_short_ai">AI</string>
-    <string name="translation_short_microsoft">Microsoft</string>
     <string name="translation_simplified_chinese">Simplified Chinese</string>
     <string name="translation_show_original">Show original</string>
     <string name="translation_translate">Translate</string>
@@ -62,12 +62,14 @@
     <string name="translation_error_key_for_url">Enter an API key for this address</string>
     <string name="translation_error_model">Enter a model name</string>
     <string name="translation_error_region">Enter an Azure region code</string>
-    <string name="translation_error_azure_key">Enter a Microsoft Translator key</string>
+    <string name="translation_error_azure_key">Enter an Azure Translator key</string>
     <string name="translation_error_key_format">Check the API key format</string>
     <string name="translation_error_url">Enter an HTTPS URL without query parameters</string>
     <string name="translation_error_key_unavailable">Re-enter the API key</string>
     <string name="translation_error_truncated">Model output was truncated</string>
     <string name="translation_error_azure_auth">Check the Azure key, region and permissions</string>
+    <string name="translation_error_edge">Microsoft Translator unavailable (HTTP %1$d)</string>
+    <string name="translation_error_edge_limit">Microsoft Translator rate limited. Try again later.</string>
     <string name="translation_error_auth">Check the API key and permissions</string>
     <string name="translation_error_endpoint">Check the API URL and model</string>
     <string name="translation_error_quota">Rate limit or quota exceeded</string>

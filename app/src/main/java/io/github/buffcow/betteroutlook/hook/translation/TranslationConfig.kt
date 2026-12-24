@@ -29,15 +29,16 @@ internal class TranslationConfig private constructor(
     val engine: Engine = Engine.OPEN_AI,
     val region: String = "",
 ) {
-    enum class Engine(val id: String, @StringRes val title: Int, @StringRes val shortTitle: Int) {
-        OPEN_AI("openai", R.string.translation_engine_ai, R.string.translation_short_ai),
-        MICROSOFT("microsoft", R.string.translation_engine_microsoft, R.string.translation_short_microsoft),
+    enum class Engine(val id: String, @param:StringRes val title: Int) {
+        MICROSOFT_EDGE("microsoft_edge", R.string.translation_engine_edge),
+        MICROSOFT("microsoft", R.string.translation_engine_microsoft),
+        OPEN_AI("openai", R.string.translation_engine_ai),
     }
 
     val endpoint: URL
         get() = when (engine) {
             Engine.OPEN_AI -> endpointFor(address)
-            Engine.MICROSOFT -> URL(MICROSOFT_URL)
+            Engine.MICROSOFT, Engine.MICROSOFT_EDGE -> URL(address)
         }
 
     fun apiKey(): String = runCatching {
@@ -50,6 +51,13 @@ internal class TranslationConfig private constructor(
     }.getOrElse { throw keyError() }
 
     companion object {
+        // This engine has no user fields. Only its selection is stored in preferences.
+        val microsoftEdge = TranslationConfig(
+            address = "https://edge.microsoft.com/translate/translatetext?to=zh-Hans&isEnterpriseClient=false",
+            model = "",
+            encrypted = "",
+            engine = Engine.MICROSOFT_EDGE,
+        )
         private const val MICROSOFT_URL =
             "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=zh-Hans&textType=plain"
         private const val MICROSOFT_KEY = "translation_microsoft_key_encrypted"
@@ -65,9 +73,9 @@ internal class TranslationConfig private constructor(
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_SIZE = 12
 
-        fun selected(store: SharedPreferences): Engine {
-            val id = store.getString(ENGINE, null)
-            return Engine.entries.firstOrNull { it.id == id } ?: Engine.OPEN_AI
+        fun selected(store: SharedPreferences?): Engine {
+            val id = store?.getString(ENGINE, null)
+            return Engine.entries.firstOrNull { it.id == id } ?: Engine.MICROSOFT_EDGE
         }
 
         fun load(store: SharedPreferences, engine: Engine): TranslationConfig? = with(store) {
@@ -82,6 +90,8 @@ internal class TranslationConfig private constructor(
                     MICROSOFT_URL, "", getString(MICROSOFT_KEY, null) ?: return@with null,
                     engine, getString(REGION, "").orEmpty(),
                 )
+
+                Engine.MICROSOFT_EDGE -> microsoftEdge
             }
         }
 
@@ -90,6 +100,7 @@ internal class TranslationConfig private constructor(
                 when (engine) {
                     Engine.OPEN_AI -> remove(ADDRESS).remove(MODEL).remove(KEY)
                     Engine.MICROSOFT -> remove(MICROSOFT_KEY).remove(REGION)
+                    Engine.MICROSOFT_EDGE -> return
                 }
                 // Do not silently route subsequent mail to the other saved service.
                 apply()
@@ -200,6 +211,7 @@ internal class TranslationConfig private constructor(
             when (engine) {
                 Engine.OPEN_AI -> putString(ADDRESS, address).putString(MODEL, model).putString(KEY, encrypted)
                 Engine.MICROSOFT -> putString(REGION, region).putString(MICROSOFT_KEY, encrypted)
+                Engine.MICROSOFT_EDGE -> Unit
             }
         }
     }

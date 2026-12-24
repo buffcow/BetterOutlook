@@ -74,7 +74,7 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         with(strings) {
             val mode = if (bilingual) R.string.translation_bilingual else R.string.translation_simplified_chinese
             val button = if (translated) R.string.translation_show_original else R.string.translation_translate
-            show(getString(R.string.translation_bar_title, get(engine.shortTitle), get(mode)), get(button))
+            show(getString(R.string.translation_bar_title, get(engine.title), get(mode)), get(button))
         }
     }
 

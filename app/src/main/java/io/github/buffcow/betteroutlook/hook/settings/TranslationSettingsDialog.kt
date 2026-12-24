@@ -218,19 +218,25 @@ internal class TranslationSettingsDialog(
     }
 
     private fun updateForm() {
-        val ai = selectedEngine == Engine.OPEN_AI
         form.visibility = if (enabled.isChecked) View.VISIBLE else View.GONE
-        aiForm.visibility = if (ai) View.VISIBLE else View.GONE
-        microsoftForm.visibility = if (ai) View.GONE else View.VISIBLE
+        aiForm.visibility = if (selectedEngine == Engine.OPEN_AI) View.VISIBLE else View.GONE
+        microsoftForm.visibility = if (selectedEngine == Engine.MICROSOFT) View.VISIBLE else View.GONE
         notice.text = with(strings) {
-            val provider = if (ai) R.string.translation_ai_notice else R.string.translation_azure_notice
-            getString(R.string.translation_notice, get(provider))
+            when (selectedEngine) {
+                Engine.OPEN_AI -> getString(R.string.translation_notice, get(R.string.translation_ai_notice))
+                Engine.MICROSOFT -> getString(R.string.translation_notice, get(R.string.translation_azure_notice))
+                Engine.MICROSOFT_EDGE -> get(R.string.translation_edge_notice)
+            }
         }
         if (dialog.isShowing) updateClearButton()
     }
 
     private fun updateClearButton() {
-        val hasConfig = if (selectedEngine == Engine.OPEN_AI) saved != null else savedMicrosoft != null
+        val hasConfig = when (selectedEngine) {
+            Engine.OPEN_AI -> saved != null
+            Engine.MICROSOFT -> savedMicrosoft != null
+            Engine.MICROSOFT_EDGE -> false
+        }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.visibility =
             if (enabled.isChecked && hasConfig) View.VISIBLE else View.GONE
     }
@@ -287,6 +293,26 @@ internal class TranslationSettingsDialog(
         }
     }
 
+    // Read only the selected form on the UI thread. Keystore work stays on the worker.
+    private fun configBuilder(): () -> TranslationConfig {
+        when (selectedEngine) {
+            Engine.OPEN_AI -> {
+                val url = address.text.toString().trim()
+                val id = model.text.toString().trim()
+                val secret = key.text.toString().trim()
+                return { TranslationConfig.fromInput(url, id, secret, saved) }
+            }
+
+            Engine.MICROSOFT -> {
+                val location = region.text.toString().trim()
+                val secret = microsoftKey.text.toString().trim()
+                return { TranslationConfig.microsoft(location, secret, savedMicrosoft) }
+            }
+
+            Engine.MICROSOFT_EDGE -> return { TranslationConfig.microsoftEdge }
+        }
+    }
+
     private fun submit(testOnly: Boolean) {
         if (task != null) return
         cancelDiscovery()
@@ -296,19 +322,12 @@ internal class TranslationSettingsDialog(
             dialog.dismiss()
             return
         }
-        val url = address.text.toString().trim()
-        val id = model.text.toString().trim()
-        val engine = selectedEngine
-        val location = region.text.toString().trim()
-        val secret = (if (engine == Engine.OPEN_AI) key else microsoftKey).text.toString().trim()
+        val buildConfig = configBuilder()
         val showBoth = bilingual.isChecked
         setBusy(true)
         status.text = strings[if (testOnly) R.string.translation_testing else R.string.translation_saving]
         task = settings.translationClient.submit({
-            val config = when (engine) {
-                Engine.OPEN_AI -> TranslationConfig.fromInput(url, id, secret, saved)
-                Engine.MICROSOFT -> TranslationConfig.microsoft(location, secret, savedMicrosoft)
-            }
+            val config = buildConfig()
             if (testOnly) translate(config, listOf("Hello, how are you?"))
             config
         }) completed@{ result ->
