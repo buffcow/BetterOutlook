@@ -70,7 +70,7 @@ Before installing an update, close Outlook’s settings, messages with a transla
 confirmation. Let pending translation requests finish. If the module declines the reload or the previous version lacks
 hot reload support, restart Outlook once.
 
-The hooks are based on static analysis of Outlook **5.2648.2** (build **82648023**). Device verification is pending. Outlook
+The hooks are based on static analysis of Outlook **5.2648.2** (build **82648023**). Outlook
 updates may change the internal methods the module uses.
 
 ## Installation
