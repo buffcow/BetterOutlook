@@ -1,6 +1,7 @@
 package io.github.buffcow.betteroutlook.hook.translation.engine
 
 import android.content.SharedPreferences
+import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
 
@@ -24,15 +25,19 @@ internal abstract class TranslationEngine(
     /** Stages provider-specific settings without changing other providers or committing the editor. */
     open fun writeTo(editor: SharedPreferences.Editor) = Unit
 
-    /** Configuration fields included in the cache digest alongside the provider ID. Never supply plaintext keys. */
-    abstract val cacheParameters: List<String>
+    /**
+     * Returns the configuration fields included in the cache digest alongside the provider ID
+     * and resolved [target]. Include the effective endpoint or prompt. Never supply plaintext keys.
+     */
+    abstract fun cacheParameters(target: TranslationLanguage): List<String>
 
     /**
-     * Processes [texts] in order on the worker that owns [task]. A single long segment
-     * stays intact so every returned item still corresponds to exactly one original node.
+     * Processes [texts] in order on the worker that owns [task], using the same resolved
+     * [target] for every batch. A single long segment stays intact so every returned item
+     * still corresponds to exactly one original node.
      * No partial result is published if a batch fails, is cancelled or exceeds the output limit.
      */
-    fun translate(task: TranslationClient.Task, texts: List<String>): List<String> {
+    fun translate(task: TranslationClient.Task, texts: List<String>, target: TranslationLanguage): List<String> {
         task.ensureActive()
         val headers = requestHeaders()
         val translated = ArrayList<String>(texts.size)
@@ -48,7 +53,7 @@ internal abstract class TranslationEngine(
                 length += next
                 end++
             }
-            val result = translateBatch(task, headers, texts.subList(start, end), start)
+            val result = translateBatch(task, headers, texts.subList(start, end), start, target)
             if (result.size != end - start) throw TranslationFailure.invalid()
             for (value in result) {
                 task.ensureActive()
@@ -71,6 +76,7 @@ internal abstract class TranslationEngine(
         headers: Map<String, String>,
         texts: List<String>,
         offset: Int,
+        target: TranslationLanguage,
     ): List<String>
 
     companion object {

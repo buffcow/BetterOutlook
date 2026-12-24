@@ -16,6 +16,9 @@
 
     <string name="translation_enable">Enable translation</string>
     <string name="translation_default_engine">Default translator</string>
+    <string name="translation_target">Target language</string>
+    <string name="translation_target_auto">Auto (%1$s)</string>
+    <string name="translation_target_description">Target language, %1$s</string>
     <string name="translation_engine_edge">Microsoft Translator</string>
     <string name="translation_engine_microsoft">Microsoft Azure</string>
     <string name="translation_engine_ai">Custom AI</string>
@@ -57,11 +60,8 @@
     <string name="translation_test_success">Connected. Translation response verified.</string>
 
     <string name="translation_options">Translation options</string>
-    <string name="translation_simplified_chinese">Simplified Chinese</string>
     <string name="translation_show_original">Show original</string>
     <string name="translation_translate">Translate</string>
-    <string name="translation_bar_title">%1$s · %2$s</string>
-    <string name="translation_bar_description">%1$s, %2$s</string>
     <string name="translation_engine_unconfigured">%1$s · Not set up</string>
     <string name="translation_only">Translation only</string>
     <string name="translation_bilingual">Bilingual</string>

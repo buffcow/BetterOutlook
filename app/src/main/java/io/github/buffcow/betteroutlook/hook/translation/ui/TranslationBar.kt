@@ -3,11 +3,10 @@ package io.github.buffcow.betteroutlook.hook.translation.ui
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
+import android.text.Layout
 import android.view.Gravity
 import android.view.Menu
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -15,6 +14,7 @@ import android.widget.PopupMenu
 import android.widget.TextView
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
+import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
 import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.dp
@@ -32,12 +32,15 @@ import io.github.buffcow.betteroutlook.resource.outlookResourceId
 internal class TranslationBar(context: Context) : LinearLayout(context) {
     private val strings = ModuleResources.from(context)
     private val accent = context.outlookColor("brand_foreground_1") ?: TextView(context).currentTextColor
-    private val label = textView("TextAppearance.Outlook.Body2")
+    private val label = TextView(context).apply {
+        val style = context.outlookResourceId("TextAppearance.Outlook.Body2", "style")
+        if (style != 0) setTextAppearance(style) else textSize = 14f
+    }
     private val normalColors = label.textColors
     private val errorColors = context.outlookErrorColor?.let { ColorStateList.valueOf(it) } ?: normalColors
-    private val action = textView("TextAppearance.Outlook.Body2Strong").apply {
+    private val targetPicker = LanguagePicker(context, strings, allowAutomatic = false)
+    private val action = context.translationButton("TextAppearance.Outlook.Body2Strong", padding = 8).apply {
         setTextColor(accent)
-        setPaddingRelative(context.dp(12), 0, 0, 0)
     }
     private val options = ImageButton(context, null, android.R.attr.borderlessButtonStyle).apply {
         contentDescription = strings[R.string.translation_options]
@@ -50,14 +53,13 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
+        isBaselineAligned = false
         minimumHeight = context.dp(48)
         setPaddingRelative(context.dp(12), 0, 0, 0)
-        isFocusable = true
-        val surface = GradientDrawable().apply {
+        background = GradientDrawable().apply {
             cornerRadius = context.dp(8).toFloat()
             setColor(accent.withAlpha(18))
         }
-        background = RippleDrawable(ColorStateList.valueOf(accent.withAlpha(40)), surface, null)
 
         val icon = context.outlookResourceId("ic_fluent_local_language_24_regular", "drawable")
         if (icon != 0) {
@@ -67,19 +69,60 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LayoutParams(context.dp(22), context.dp(22)).apply { marginEnd = context.dp(10) })
         }
-        addView(label, LayoutParams(0, WRAP_CONTENT, 1f))
+        val details = object : LinearLayout(context) {
+            private val separator = TextView(context).apply {
+                text = " · "
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+
+            init {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(label, WRAP_CONTENT, WRAP_CONTENT)
+                addView(separator, WRAP_CONTENT, WRAP_CONTENT)
+                addView(targetPicker.button, WRAP_CONTENT, WRAP_CONTENT)
+            }
+
+            // Reserve room for the action and overflow menu. Stack long names instead of clipping the chevron.
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val available = MeasureSpec.getSize(widthMeasureSpec)
+                val stacked = label.textWidth() + separator.textWidth() + targetPicker.button.textWidth() > available
+                orientation = if (stacked) VERTICAL else HORIZONTAL
+                separator.visibility = if (stacked) GONE else VISIBLE
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+
+            private fun TextView.textWidth() = maxOf(
+                minWidth.toFloat(), Layout.getDesiredWidth(text, paint) + compoundPaddingLeft + compoundPaddingRight,
+            )
+        }
+        addView(details, LayoutParams(0, WRAP_CONTENT, 1f))
         addView(action, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         addView(options, context.dp(48), context.dp(48))
     }
 
-    override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
-
-    fun display(provider: TranslationProvider<*>, bilingual: Boolean, translated: Boolean) {
-        with(strings) {
-            val mode = if (bilingual) R.string.translation_bilingual else R.string.translation_simplified_chinese
-            val button = if (translated) R.string.translation_show_original else R.string.translation_translate
-            show(getString(R.string.translation_bar_title, get(provider.title), get(mode)), get(button))
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Large fonts can make "Show original" consume the entire row on a narrow screen.
+        if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            val limit = maxOf(context.dp(48), MeasureSpec.getSize(widthMeasureSpec) / 3)
+            with(action) { if (maxWidth != limit) maxWidth = limit }
         }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    fun display(provider: TranslationProvider<*>, target: TranslationLanguage, translated: Boolean) {
+        targetPicker.display(target)
+        with(strings) {
+            val button = if (translated) R.string.translation_show_original else R.string.translation_translate
+            show(get(provider.title), get(button))
+        }
+    }
+
+    fun onAction(click: () -> Unit) = action.setOnClickListener { click() }
+
+    fun onTarget(open: () -> Unit) = targetPicker.button.setOnClickListener { open() }
+
+    fun showTargets(target: TranslationLanguage, select: (TranslationLanguage) -> Unit) {
+        targetPicker.show(target) { it?.let(select) }
     }
 
     fun onOptions(open: () -> Unit) = options.setOnClickListener { open() }
@@ -134,12 +177,14 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
 
     fun dispose() {
         popup?.dismiss()
+        targetPicker.dispose()
         options.setOnClickListener(null)
-        setOnClickListener(null)
+        action.setOnClickListener(null)
     }
 
     fun loading() {
         with(strings) { show(get(R.string.translation_loading), get(R.string.translation_cancel)) }
+        targetPicker.button.isEnabled = false
         options.isEnabled = false
     }
 
@@ -148,18 +193,12 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
 
     private fun show(title: String, button: String, labelColors: ColorStateList = normalColors) {
         options.isEnabled = true
+        targetPicker.button.isEnabled = true
         with(label) {
             setTextColor(labelColors)
             text = title
         }
         action.text = button
-        contentDescription = strings.getString(R.string.translation_bar_description, title, button)
-    }
-
-    private fun textView(style: String) = TextView(context).apply {
-        val appearance = context.outlookResourceId(style, "style")
-        if (appearance != 0) setTextAppearance(appearance) else textSize = 14f
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     private fun Int.withAlpha(alpha: Int) = (this and 0x00ffffff) or (alpha shl 24)

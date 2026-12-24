@@ -1,6 +1,8 @@
 package io.github.buffcow.betteroutlook.hook.translation.web
 
+import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -42,7 +44,8 @@ internal class TranslationScript {
                 for (const layer of this.layers) layer.remove();
                 this.layers.length = 0;
                 for (const edit of this.edits) {
-                    const [node, original, replacement] = edit;
+                    const [node, original, replacement, wrapper] = edit;
+                    if (wrapper?.parentNode) wrapper.replaceWith(...wrapper.childNodes);
                     if (node.data === replacement && (this.root.contains(node) || node.isConnected)) node.data = original;
                     edit.length = 2;
                 }
@@ -107,7 +110,7 @@ internal class TranslationScript {
     )
 
     // Only serialized JSON strings enter the script. No HTML parsing, link rewrites or JS interface.
-    fun display(translations: List<String>?, bilingual: Boolean, early: Boolean) = script(
+    fun display(translations: List<String>?, target: TranslationLanguage, bilingual: Boolean, early: Boolean) = script(
         """
         $CHECK_DOCUMENT
         const values = ${translations?.let { JSONArray(it).toString() } ?: "null"};
@@ -117,6 +120,12 @@ internal class TranslationScript {
             return state.measure(root);
         }
         $VISIBLE_TEXT
+        const translationSpan = () => {
+            const span = document.createElement('span');
+            span.lang = ${JSONObject.quote(target.tag)};
+            span.dir = 'auto';
+            return span;
+        };
         state.paint = root => {
             state.clearDisplay();
             // If Outlook rebuilt the DOM, only reuse a result for the same ordered source text.
@@ -130,6 +139,11 @@ internal class TranslationScript {
             } else {
                 state.edits.forEach((edit, index) => {
                     const [node, original] = edit;
+                    // Keep language and direction local to the translation, even inside a link.
+                    const wrapper = translationSpan();
+                    node.replaceWith(wrapper);
+                    wrapper.appendChild(node);
+                    edit[3] = wrapper;
                     edit[2] = original.replace(original.trim(), () => values[index]);
                     node.data = edit[2];
                 });
@@ -151,7 +165,8 @@ internal class TranslationScript {
         if (!$early && state.unguard) state.unguard();
         // Ordinary image reflow only needs a measurement. Leave intact bilingual layers alone.
         const intact = state.painted && root === state.root &&
-            state.edits.every(([node, original, replacement]) =>
+            state.edits.every(([node, original, replacement, wrapper]) =>
+                (!wrapper || node.parentNode === wrapper) &&
                 root.contains(node) && node.data === (replacement ?? original)) &&
             state.layers.every(layer => root.contains(layer));
         if (!intact && !state.paint(root)) return -1;
@@ -236,9 +251,7 @@ internal class TranslationScript {
                 const link = anchor.parentElement.closest('a');
                 if (link && link !== root && root.contains(link)) anchor = link;
                 if (anchor.nextSibling && anchor.nextSibling.nodeName === 'BR') anchor = anchor.nextSibling;
-                const layer = document.createElement('span');
-                layer.lang = 'zh-Hans';
-                layer.dir = 'auto';
+                const layer = translationSpan();
                 layer.textContent = line.parts.join('').trim();
                 layer.style.cssText = 'display:block;margin:4px 0 8px;padding-inline-start:8px;' +
                     'border-inline-start:2px solid #479ef5;color:inherit;line-height:1.5;white-space:normal;overflow-wrap:anywhere';

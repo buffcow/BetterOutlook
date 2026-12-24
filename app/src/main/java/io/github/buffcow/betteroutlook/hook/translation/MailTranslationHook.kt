@@ -14,6 +14,7 @@ import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
+import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
 import io.github.buffcow.betteroutlook.hook.translation.ui.TranslationBar
@@ -195,6 +196,7 @@ internal class MailTranslationHook(
         private val script = TranslationScript()
         private val bar = TranslationBar(body.context)
         private var request: TranslationClient.Task? = null
+        private var target = settings.translationTarget ?: TranslationLanguage.automatic(body.context)
         private var bilingual = settings.bilingual
 
         // Keep only the current result so changing the layout never submits mail again.
@@ -255,8 +257,9 @@ internal class MailTranslationHook(
                 ).apply { setMargins(margin, 0, margin, 0) }
                 with(bar) {
                     updateBar()
-                    setOnClickListener { runAction { toggle() } }
-                    onOptions { runAction { openOptions() } }
+                    onAction { runAction { toggle() } }
+                    onTarget { changeOption { openTargets() } }
+                    onOptions { changeOption { openOptions() } }
                 }
                 with(column) { addView(bar, indexOfChild(body), params) }
             }
@@ -265,7 +268,7 @@ internal class MailTranslationHook(
         private fun current(): Boolean = sessions[view] === this && settings.translationEnabled &&
                 view.isAttachedToWindow && bodyOf(view) === body && renderer.current(view) == message
 
-        private fun updateBar() = bar.display(engine.provider, bilingual, translations != null)
+        private fun updateBar() = bar.display(engine.provider, target, translations != null)
 
         fun onRenderPass() {
             if (busy) {
@@ -282,8 +285,20 @@ internal class MailTranslationHook(
             runCatching(action).onFailure { bar.failure(TranslationClient.failure(it)) }
         }
 
+        private fun openTargets() {
+            bar.showTargets(target) { language ->
+                changeOption {
+                    target = language
+                    resetTranslation()
+                }
+            }
+        }
+
+        private fun resetTranslation() {
+            if (translations == null) updateBar() else display(null)
+        }
+
         private fun openOptions() {
-            if (busy || request != null || !current()) return
             bar.showOptions(
                 engine.provider, bilingual,
                 configured = { settings.translationEngine(it) != null },
@@ -292,7 +307,7 @@ internal class MailTranslationHook(
                         if (provider == engine.provider) return@changeOption
                         engine = settings.translationEngine(provider) ?: return@changeOption
                         // A provider change requires a fresh tap before sharing message text.
-                        if (translations == null) updateBar() else display(null)
+                        resetTranslation()
                     }
                 },
                 selectMode = { showBoth ->
@@ -328,8 +343,9 @@ internal class MailTranslationHook(
                 return
             }
             val selected = engine
+            val language = target
             val cache = if (settings.cacheTranslations) {
-                with(message) { TranslationCache(view.context.applicationContext, account, id, selected) }
+                with(message) { TranslationCache(view.context.applicationContext, account, id, selected, language) }
             } else null
             bar.loading()
             evaluate(script.extract()) { value ->
@@ -347,7 +363,7 @@ internal class MailTranslationHook(
                     return@evaluate
                 }
                 request = settings.translationClient.submit({
-                    cache?.translate(this, texts) ?: selected.translate(this, texts)
+                    cache?.translate(this, texts) ?: selected.translate(this, texts, language)
                 }) { result ->
                     request = null
                     runAction {
@@ -367,7 +383,7 @@ internal class MailTranslationHook(
             if (texts != null && translations == null) {
                 originalHeight = with(view) { layoutParams?.height?.takeIf { it > 0 } ?: height }
             }
-            updateLayout(script.display(texts, bilingual, renderer.visible(view))) {
+            updateLayout(script.display(texts, target, bilingual, renderer.visible(view))) {
                 translations = texts
                 updateBar()
                 if (texts == null) {

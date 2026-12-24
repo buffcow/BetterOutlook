@@ -6,6 +6,7 @@ import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
+import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.logError
 
@@ -64,6 +65,9 @@ internal class FeatureSettings(loader: ClassLoader) {
     val translationClient = TranslationClient()
 
     val translationProvider get() = TranslationProvider.selected(store?.getString(TRANSLATION_ENGINE, null))
+
+    // An absent preference follows the host locale, even after the user changes Outlook's language.
+    val translationTarget get() = TranslationLanguage.fromTag(store?.getString(TRANSLATION_TARGET, null))
     val bilingual get() = store?.getBoolean(BILINGUAL, false) ?: false
     val showTranslationBarEarly get() = store?.getBoolean(SHOW_TRANSLATION_BAR_EARLY, false) ?: false
     val cacheTranslations get() = store?.getBoolean(CACHE_TRANSLATIONS, true) ?: true
@@ -73,9 +77,16 @@ internal class FeatureSettings(loader: ClassLoader) {
     fun <T : TranslationEngine> translationEngine(provider: TranslationProvider<T>): T? =
         store?.let(provider::load)
 
-    fun saveTranslation(engine: TranslationEngine, bilingual: Boolean, showBarEarly: Boolean, cacheTranslations: Boolean) {
+    fun saveTranslation(
+        engine: TranslationEngine,
+        target: TranslationLanguage?,
+        bilingual: Boolean,
+        showBarEarly: Boolean,
+        cacheTranslations: Boolean,
+    ) {
         with(checkNotNull(store).edit()) {
             putString(TRANSLATION_ENGINE, engine.provider.id)
+            putString(TRANSLATION_TARGET, target?.tag)
             engine.writeTo(this)
             putBoolean(BILINGUAL, bilingual)
             putBoolean(SHOW_TRANSLATION_BAR_EARLY, showBarEarly)
@@ -102,6 +113,7 @@ internal class FeatureSettings(loader: ClassLoader) {
         const val SHOW_TRANSLATION_BAR_EARLY = "show_translation_bar_early"
         const val CACHE_TRANSLATIONS = "cache_translations"
         const val TRANSLATION_ENGINE = "translation_engine"
+        const val TRANSLATION_TARGET = "translation_target"
         const val TRANSLATION_PREVIEW = "translation_preview"
         const val BLOCK_ADS = "block_inbox_ads"
         const val MARK_ALL_READ = "mark_all_read"

@@ -1,5 +1,6 @@
 package io.github.buffcow.betteroutlook.hook.translation.engine
 
+import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
 import org.json.JSONArray
@@ -14,30 +15,36 @@ import java.net.URL
  */
 internal abstract class MicrosoftTranslationEngine(
     provider: TranslationProvider<*>,
-    private val endpoint: URL,
+    private val endpoint: (String) -> URL,
     maxSegments: Int = Int.MAX_VALUE,
     maxCharacters: Int = Int.MAX_VALUE,
 ) : TranslationEngine(provider, maxSegments, maxCharacters) {
-    override val cacheParameters get() = listOf(endpoint.toExternalForm())
+    private fun endpointFor(target: TranslationLanguage) =
+        endpoint(if (target == TranslationLanguage.BRAZILIAN_PORTUGUESE) "pt" else target.tag)
+
+    override fun cacheParameters(target: TranslationLanguage) = listOf(endpointFor(target).toExternalForm())
 
     protected abstract fun encode(texts: List<String>): JSONArray
 
     protected abstract fun httpError(code: Int): TranslationFailure
 
-    protected open fun acceptsTarget(target: String) = target.equals("zh-Hans", ignoreCase = true)
+    protected open fun acceptsTarget(target: TranslationLanguage, actual: String) =
+        actual.equals(target.tag, ignoreCase = true) ||
+                (target == TranslationLanguage.BRAZILIAN_PORTUGUESE && actual.equals("pt", ignoreCase = true))
 
     final override fun translateBatch(
         task: TranslationClient.Task,
         headers: Map<String, String>,
         texts: List<String>,
         offset: Int,
+        target: TranslationLanguage,
     ): List<String> {
-        val response = JSONArray(task.request(endpoint, headers, encode(texts).toString(), ::httpError))
+        val response = JSONArray(task.request(endpointFor(target), headers, encode(texts).toString(), ::httpError))
         if (response.length() != texts.size) throw TranslationFailure.invalid()
         return List(texts.size) { index ->
             task.ensureActive()
             with(response.getJSONObject(index).getJSONArray("translations").getJSONObject(0)) {
-                if (!acceptsTarget(optString("to"))) throw TranslationFailure.invalid()
+                if (!acceptsTarget(target, optString("to"))) throw TranslationFailure.invalid()
                 opt("text") as? String ?: throw TranslationFailure.invalid()
             }
         }

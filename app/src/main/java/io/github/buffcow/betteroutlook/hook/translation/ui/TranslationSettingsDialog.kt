@@ -2,6 +2,7 @@ package io.github.buffcow.betteroutlook.hook.translation.ui
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -18,6 +19,7 @@ import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.settings.NativeSettingsRows
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
+import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.ui.form.EngineForm
 import io.github.buffcow.betteroutlook.resource.ModuleResources
@@ -74,6 +76,17 @@ internal class TranslationSettingsDialog(
     private val switches = listOf(enabled, earlyBar, bilingual, cache)
     private val notice = TextView(owner).apply { textSize = 13f }
     private val status = statusView()
+    private var selectedTarget = settings.translationTarget
+    private val targetPicker = LanguagePicker(owner, strings, allowAutomatic = true).apply {
+        display(selectedTarget)
+        button.setOnClickListener {
+            show(selectedTarget) { language ->
+                selectedTarget = language
+                display(language)
+                status.clear()
+            }
+        }
+    }
     private val cacheStatus = statusView().apply { visibility = View.GONE }
     private val test = actionButton(R.string.translation_test) { submit(testOnly = true) }
     private val clearCache = actionButton(R.string.translation_clear_cache) {
@@ -128,6 +141,16 @@ internal class TranslationSettingsDialog(
         }
         with(form) {
             addDivider()
+            addInsetView(LinearLayout(owner).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(owner).apply {
+                    text = strings[R.string.translation_target]
+                    textSize = 15f
+                }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = owner.dp(8) })
+                addView(targetPicker.button.apply {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            })
             addView(earlyBar.view, MATCH_PARENT, WRAP_CONTENT)
             addView(bilingual.view, MATCH_PARENT, WRAP_CONTENT)
             addView(cache.view, MATCH_PARENT, WRAP_CONTENT)
@@ -172,6 +195,7 @@ internal class TranslationSettingsDialog(
             }
             setOnDismissListener {
                 task?.cancel()
+                targetPicker.dispose()
                 switches.forEach { it.dispose() }
                 forms.values.forEach { it.dispose() }
                 onDismiss()
@@ -221,6 +245,8 @@ internal class TranslationSettingsDialog(
             return
         }
         val provider = selectedProvider
+        val target = selectedTarget
+        val resolved = target ?: TranslationLanguage.automatic(owner)
         val buildEngine = selectedForm?.snapshot()
         val showBoth = bilingual.isChecked
         val showBarEarly = earlyBar.isChecked
@@ -228,13 +254,16 @@ internal class TranslationSettingsDialog(
         val progress = if (testOnly) R.string.translation_testing else R.string.translation_saving
         runTask(progress, status, {
             val engine = buildEngine?.invoke() ?: checkNotNull(settings.translationEngine(provider))
-            if (testOnly) engine.translate(this, listOf("Hello, how are you?"))
+            if (testOnly) {
+                val sample = if (resolved == TranslationLanguage.ENGLISH) "Bonjour !" else "Hello, how are you?"
+                engine.translate(this, listOf(sample), resolved)
+            }
             engine
         }) { engine ->
             if (testOnly) {
                 status.success(strings[R.string.translation_test_success])
             } else {
-                settings.saveTranslation(engine, showBoth, showBarEarly, cacheTranslations)
+                settings.saveTranslation(engine, target, showBoth, showBarEarly, cacheTranslations)
                 refresh()
                 dialog.dismiss()
             }
@@ -265,6 +294,7 @@ internal class TranslationSettingsDialog(
 
     private fun setBusy(busy: Boolean) {
         switches.forEach { it.isEnabled = !busy }
+        targetPicker.button.isEnabled = !busy
         test.isEnabled = !busy
         clearCache.isEnabled = !busy
         forms.values.forEach { it.setBusy(busy) }

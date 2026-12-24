@@ -3,6 +3,7 @@ package io.github.buffcow.betteroutlook.hook.translation.engine
 import android.content.SharedPreferences
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.translation.config.TranslationCredential
+import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,11 +19,11 @@ import java.net.URL
 internal class AzureTranslatorEngine private constructor(
     val region: String,
     private val encrypted: String,
-) : MicrosoftTranslationEngine(Companion, endpoint) {
-    override val cacheParameters get() = super.cacheParameters + listOf(region, encrypted)
+) : MicrosoftTranslationEngine(Companion, Companion::endpoint) {
+    override fun cacheParameters(target: TranslationLanguage) = super.cacheParameters(target) + listOf(region, encrypted)
 
     override fun requestHeaders() = buildMap {
-        put("Ocp-Apim-Subscription-Key", TranslationCredential.decrypt(encrypted, endpoint))
+        put("Ocp-Apim-Subscription-Key", TranslationCredential.decrypt(encrypted, credentialEndpoint))
         if (region.isNotEmpty()) put("Ocp-Apim-Subscription-Region", region)
     }
 
@@ -43,9 +44,12 @@ internal class AzureTranslatorEngine private constructor(
     companion object : TranslationProvider<AzureTranslatorEngine>(
         "microsoft", R.string.translation_engine_microsoft, R.string.translation_azure_notice,
     ) {
-        private val endpoint = URL(
-            "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=zh-Hans&textType=plain"
+        private fun endpoint(code: String) = URL(
+            "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=$code&textType=plain"
         )
+
+        // The original URL is authenticated data for saved keys. Only the request URL varies by language.
+        private val credentialEndpoint = endpoint(TranslationLanguage.SIMPLIFIED_CHINESE.tag)
         private const val KEY = "translation_microsoft_key_encrypted"
         private const val REGION = "translation_microsoft_region"
 
@@ -65,7 +69,7 @@ internal class AzureTranslatorEngine private constructor(
             val encrypted = if (key.isEmpty()) {
                 saved?.encrypted ?: throw TranslationFailure(R.string.translation_error_azure_key)
             } else {
-                TranslationCredential.encrypt(key, endpoint)
+                TranslationCredential.encrypt(key, credentialEndpoint)
             }
             return AzureTranslatorEngine(location, encrypted)
         }

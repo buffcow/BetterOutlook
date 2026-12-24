@@ -7,6 +7,7 @@ import android.util.Base64
 import io.github.buffcow.betteroutlook.BuildConfig
 import io.github.buffcow.betteroutlook.hook.translation.config.TranslationCipher
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
+import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.logDebug
 import io.github.buffcow.betteroutlook.logError
@@ -28,6 +29,7 @@ internal class TranslationCache(
     private val account: Any,
     private val messageId: Any,
     private val engine: TranslationEngine,
+    private val target: TranslationLanguage,
 ) {
     // Capture this before extracting the body so a clear also invalidates pending requests.
     private val startedAtGeneration = generation
@@ -36,14 +38,14 @@ internal class TranslationCache(
         task.ensureActive()
         val file = runCatching { File(directory(context), key(texts)) }.getOrElse {
             logError("Unable to identify translation cache entry")
-            return engine.translate(task, texts)
+            return engine.translate(task, texts, target)
         }
         read(file, texts.size)?.let {
             logDebug("Translation cache hit")
             return it
         }
 
-        val result = engine.translate(task, texts)
+        val result = engine.translate(task, texts, target)
         task.ensureActive()
         // A full disk, missing keystore or evicted directory must never discard a valid translation.
         runCatching {
@@ -59,11 +61,11 @@ internal class TranslationCache(
     // length-delimited segments, excluding the per-render run ID and the display mode.
     private fun key(texts: List<String>): String = Parcel.obtain().run {
         try {
-            writeString("v1:zh-Hans")
+            writeString("v1:${target.tag}")
             writeParcelable(account as Parcelable, 0)
             writeParcelable(messageId as Parcelable, 0)
             writeString(engine.provider.id)
-            writeStringList(engine.cacheParameters)
+            writeStringList(engine.cacheParameters(target))
             writeStringList(texts)
             val digest = MessageDigest.getInstance("SHA-256").digest(marshall())
             Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)

@@ -2,6 +2,7 @@ package io.github.buffcow.betteroutlook.hook.translation.engine
 
 import android.content.SharedPreferences
 import io.github.buffcow.betteroutlook.R
+import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
 import org.json.JSONArray
 import java.net.URL
@@ -15,15 +16,19 @@ import java.net.URL
  */
 internal class MicrosoftEdgeEngine private constructor() : MicrosoftTranslationEngine(
     Companion,
-    URL("https://edge.microsoft.com/translate/translatetext?to=zh-Hans&isEnterpriseClient=false"),
+    { code -> URL("https://edge.microsoft.com/translate/translatetext?to=$code&isEnterpriseClient=false") },
     // Edge takes plain strings instead of v3 objects. Keep its batches smaller.
     maxSegments = 100,
     maxCharacters = 20_000,
 ) {
     override fun encode(texts: List<String>) = JSONArray(texts)
 
-    override fun acceptsTarget(target: String) =
-        super.acceptsTarget(target) || target.equals("zh-CHS", ignoreCase = true)
+    override fun acceptsTarget(target: TranslationLanguage, actual: String) =
+        super.acceptsTarget(target, actual) || when (target) {
+            TranslationLanguage.SIMPLIFIED_CHINESE -> actual.equals("zh-CHS", ignoreCase = true)
+            TranslationLanguage.TRADITIONAL_CHINESE -> actual.equals("zh-CHT", ignoreCase = true)
+            else -> false
+        }
 
     override fun httpError(code: Int) = when (code) {
         429 -> TranslationFailure(R.string.translation_error_edge_limit)

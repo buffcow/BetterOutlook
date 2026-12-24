@@ -16,7 +16,8 @@ original APK untouched.
 | **Junk Email unread count**    | Shows only unread messages in the Junk Email badge in the folder list and Favorites. Hides the badge at zero.          |        101         |
 | **Prefer Mark as Read**        | Shows **Mark as Read** when you select both read and unread messages in a mail list or search results.                 |        101         |
 | **Fix message scrolling**      | Lets the header and translation bar scroll out of view and restores momentum when swiping through long messages.       |        101         |
-| **Message translation**        | Translate into Simplified Chinese with Microsoft Translator or a custom AI provider. Switch engines within a message.  |        101         |
+| **Message translation**        | Translate messages with Microsoft Translator, Microsoft Azure or a custom AI provider. Switch engines in a message.    |        101         |
+| **Target language**            | Follow Outlook’s language, choose a fixed language for all accounts or change it for one message.                      |        101         |
 | **Microsoft Translator**       | Translate messages with the default engine without entering an API key.                                                |        101         |
 | **Bilingual view**             | Show translations below the original paragraphs or display only the translation. Switch views without a new request.   |        101         |
 | **Show translation bar early** | Show the translation bar as soon as the message text is visible, even while images are loading.                        |        101         |
@@ -41,18 +42,22 @@ Microsoft Translator is the default engine. To change it, open **Settings → Mo
   `/chat/completions` URL and an API key. Tap **Model** to fetch the provider’s `/models` list or type a model ID directly.
   The model must be able to return translations as a JSON object.
 
-**Test connection** translates a sample sentence using the current fields. Choose a default view and tap **Save**.
+**Target language** starts on **Auto**, which shows the language it will use in parentheses. It follows Outlook’s
+language preferences, then the system’s, falling back to English if none are supported. To keep a fixed language,
+select its native name from the list. **Test connection** translates a sample using the selected language and
+current fields. Choose a default view and tap **Save**.
 Settings apply to all accounts. Switching to Microsoft Translator preserves both saved keys. Android Keystore protects
 the keys for custom AI and Azure. Leave the key blank to reuse it for the same engine and endpoint. Disabling translation
 keeps your settings. **Clear engine** removes only the selected AI or Azure configuration.
 
-Tap **Translate** above a message. You can cancel or retry a request. Use **…** to switch between **Translation only**
-and **Bilingual** or pick another engine for this message. Switching engines restores
-the original and waits for another tap on **Translate**. Tap **Show original** to remove the translation.
+Tap the language name or its arrow above a message to change the target for that message only. Tap **Translate**
+to start. You can cancel or retry a request. Use **…** to switch between **Translation only** and **Bilingual**
+or pick another engine. Changing the language or engine restores the original and waits for another tap on **Translate**. Tap
+**Show original** to remove the translation.
 
 **Cache translations** is on by default. After showing the original or reopening a message, tap **Translate** again.
-If the account, message, extracted text and engine configuration match, BetterOutlook reuses the translation without
-contacting the provider. **Test connection** always contacts the provider.
+If the account, message, extracted text, target language and engine configuration match, BetterOutlook reuses the
+translation without contacting the provider. **Test connection** always contacts the provider.
 
 BetterOutlook encrypts translations in Outlook’s private cache. Entries expire after 7 days. The cache holds up to
 200 entries or 10 MiB, whichever limit comes first. Android may remove them sooner. Turn off **Cache translations**
