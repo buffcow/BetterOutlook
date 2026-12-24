@@ -20,6 +20,8 @@
     <string name="translation_engine_microsoft">微软Azure</string>
     <string name="translation_engine_ai">自定义AI</string>
     <string name="translation_default_bilingual">默认双语对照</string>
+    <string name="translation_show_bar_early">提前显示翻译栏</string>
+    <string name="translation_show_bar_early_summary">正文可读时就显示翻译栏，无需等待图片加载完成。</string>
     <string name="translation_api_url">API 地址</string>
     <string name="translation_api_key_hint">输入密钥</string>
     <string name="translation_api_key_saved">地址不变时留空沿用已保存的密钥</string>

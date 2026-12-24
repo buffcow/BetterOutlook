@@ -65,17 +65,19 @@ internal class FeatureSettings(loader: ClassLoader) {
 
     val translationProvider get() = TranslationProvider.selected(store?.getString(TRANSLATION_ENGINE, null))
     val bilingual get() = store?.getBoolean(BILINGUAL, false) ?: false
+    val showTranslationBarEarly get() = store?.getBoolean(SHOW_TRANSLATION_BAR_EARLY, false) ?: false
 
     fun translationEngine() = translationEngine(translationProvider)
 
     fun <T : TranslationEngine> translationEngine(provider: TranslationProvider<T>): T? =
         store?.let(provider::load)
 
-    fun saveTranslation(engine: TranslationEngine, bilingual: Boolean) {
+    fun saveTranslation(engine: TranslationEngine, bilingual: Boolean, showBarEarly: Boolean) {
         with(checkNotNull(store).edit()) {
             putString(TRANSLATION_ENGINE, engine.provider.id)
             engine.writeTo(this)
             putBoolean(BILINGUAL, bilingual)
+            putBoolean(SHOW_TRANSLATION_BAR_EARLY, showBarEarly)
             putBoolean(TRANSLATION_PREVIEW, true)
             apply()
         }
@@ -95,6 +97,7 @@ internal class FeatureSettings(loader: ClassLoader) {
 
     private companion object {
         const val BILINGUAL = "translation_bilingual"
+        const val SHOW_TRANSLATION_BAR_EARLY = "show_translation_bar_early"
         const val TRANSLATION_ENGINE = "translation_engine"
         const val TRANSLATION_PREVIEW = "translation_preview"
         const val BLOCK_ADS = "block_inbox_ads"

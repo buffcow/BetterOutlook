@@ -20,6 +20,8 @@
     <string name="translation_engine_microsoft">Microsoft Azure</string>
     <string name="translation_engine_ai">Custom AI</string>
     <string name="translation_default_bilingual">Show both languages by default</string>
+    <string name="translation_show_bar_early">Show translation bar early</string>
+    <string name="translation_show_bar_early_summary">Show the bar as soon as the text is visible, even while images are loading.</string>
     <string name="translation_api_url">API URL</string>
     <string name="translation_api_url_example" translatable="false">https://api.openai.com/v1</string>
     <string name="translation_api_key" translatable="false">API Key</string>

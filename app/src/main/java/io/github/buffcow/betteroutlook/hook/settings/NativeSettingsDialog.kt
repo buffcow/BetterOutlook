@@ -31,7 +31,7 @@ internal class NativeSettingsDialog(
         .findMethod("OutlookAlertDialog", 10)
     private val button = loader.loadClass("com.microsoft.office.outlook.uicomposekit.ui.dialogs.OutlookDialogButton")
         .constructors.single { it.parameterCount == 6 }
-    private val text = loader.loadClass("f3.im").findMethod("d", 21)
+    private val controls = NativeSettingsRows(loader, compose)
 
     // Outlook 5.2648.2's LazyColumn and LazyListScope.item keep the rows scrollable without
     // the fixed 24 dp spacing between sections in DiagnosticsColumn.
@@ -52,12 +52,7 @@ internal class NativeSettingsDialog(
         return outset.invokeUnwrapped(null, modifier, 16f, 16f, 0f)
     }
 
-    private val items = loader.loadClass("com.microsoft.office.outlook.settingsui.compose.ui.SettingsListItemKt")
-    private val toggle = items.declaredMethods.single { method ->
-        with(method) {
-            name == "SettingsListItemToggle" && parameterCount == 17 && parameterTypes[2] == String::class.java
-        }
-    }.apply { isAccessible = true }
+    private val items = controls.items
     private val navigation = items.findMethod("SettingsListItem", 12)
     private val titleText = items.declaredMethods.single {
         with(it) { name.startsWith("SettingsTitleText-") && parameterCount == 7 }
@@ -108,7 +103,7 @@ internal class NativeSettingsDialog(
         val configure = callback(navigation.parameterTypes[1]) {
             if (hosts[owner] === host && owner !in editors) {
                 runCatching {
-                    val editor = TranslationSettingsDialog(owner, settings, refreshTranslation)
+                    val editor = TranslationSettingsDialog(owner, settings, controls, refreshTranslation)
                     editors[owner] = editor
                     editor.show {
                         if (editors.remove(owner) === editor && hosts[owner] === host &&
@@ -126,7 +121,7 @@ internal class NativeSettingsDialog(
         }
         val title = callback(alert.parameterTypes[3]) {
             // Material Text with OutlookAlertDialog's inherited title typography and color.
-            drawText(strings[R.string.app_name], it[0])
+            controls.drawText(strings[R.string.app_name], it[0])
         }
 
         // Replacing ComposeView's content updates the existing dialog without opening another window.
@@ -206,7 +201,7 @@ internal class NativeSettingsDialog(
             if (icon != 0 && rowIcon != null) {
                 rowIcon.invokeUnwrapped(null, icon, null, false, null, null, 0L, it[0], 0, 62)
             } else {
-                drawText("›", it[0])
+                controls.drawText("›", it[0])
             }
         }
         val content = callback(item.parameterTypes[2]) {
@@ -216,13 +211,6 @@ internal class NativeSettingsDialog(
         item.invokeUnwrapped(scope, null, null, content)
     }
 
-    private fun drawText(value: String, composer: Any?) {
-        text.invokeUnwrapped(
-            null, value, null, 0L, 0L, null, null, null, 0L, null, null, 0L,
-            0, false, 0, 0, null, null, composer, 0, 0, 0x3FFFE
-        )
-    }
-
     private fun row(
         scope: Any,
         label: String,
@@ -230,18 +218,8 @@ internal class NativeSettingsDialog(
         summary: String? = null,
         onChange: (Boolean) -> Unit,
     ): Unit = with(compose) {
-        val onCheckedChange = callback(toggle.parameterTypes[1]) { onChange(it[0] as Boolean) }
-        // Parameter 8 is the visible secondaryText slot. Parameter 9 only sets accessibility semantics.
-        val secondaryText = summary?.let { value ->
-            callback(toggle.parameterTypes[8]) { drawText(value, it[0]) }
-        }
-        val defaults = if (secondaryText == null) 0x1FF8 else 0x1EF8
         val content = callback(item.parameterTypes[2]) { args ->
-            // Supply checked, onCheckedChange and title. Outlook owns row semantics and switch styling.
-            toggle.invokeUnwrapped(
-                null, checked, onCheckedChange, label, null, null, true, true, null, secondaryText, null, null,
-                null, null, args[1], 0, 0, defaults
-            )
+            controls.drawToggle(args[1], label, checked, summary, onChange = onChange)
         }
         item.invokeUnwrapped(scope, null, null, content)
     }

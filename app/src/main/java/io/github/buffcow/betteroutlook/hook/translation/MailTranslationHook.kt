@@ -3,6 +3,7 @@ package io.github.buffcow.betteroutlook.hook.translation
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.webkit.WebView
 import android.widget.LinearLayout
 import io.github.buffcow.betteroutlook.R
@@ -21,11 +22,12 @@ import io.github.buffcow.betteroutlook.logError
 import io.github.buffcow.betteroutlook.resource.dp
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import org.json.JSONArray
+import java.lang.reflect.Method
 import java.util.WeakHashMap
 import kotlin.math.ceil
 
 /**
- * Binds on-demand translation to each completed, copyable message in the reading pane.
+ * Binds on-demand translation to each visible or completed, copyable message in the reading pane.
  * Outlook retains ownership of the WebView, its rendering result and the original HTML cache.
  *
  * @author qingyu
@@ -46,7 +48,7 @@ internal class MailTranslationHook(
 
     private data class Message(val account: Any, val id: Any, val run: String)
 
-    private class Renderer(type: Class<*>) {
+    private inner class Renderer(type: Class<*>) {
         private val state = type.findMethod("getCurrentState")
         private val account = type.findMethod("getAccountId")
         private val message = type.findMethod("getMessageId")
@@ -58,10 +60,18 @@ internal class MailTranslationHook(
         private val density = type.findMethod("getScreenDensity")
         private val update = type.findMethod("updateHeight", Integer.TYPE)
 
-        fun destroyed(view: WebView) = (state.invokeUnwrapped(view) as? Enum<*>)?.name == "Destroyed"
+        private fun stateName(view: WebView) = (state.invokeUnwrapped(view) as? Enum<*>)?.name
 
-        private fun identity(view: WebView): Message? {
-            if ((state.invokeUnwrapped(view) as? Enum<*>)?.name != "Complete") return null
+        fun destroyed(view: WebView) = stateName(view) == "Destroyed"
+
+        fun visible(view: WebView) = stateName(view) == "Visible"
+
+        private fun identity(view: WebView, allowVisible: Boolean): Message? {
+            when (stateName(view)) {
+                "Complete" -> Unit
+                "Visible" -> if (!allowVisible) return null
+                else -> return null
+            }
             return Message(
                 account.invokeUnwrapped(view) ?: return null,
                 message.invokeUnwrapped(view) ?: return null,
@@ -70,13 +80,14 @@ internal class MailTranslationHook(
         }
 
         fun current(view: WebView): Message? {
-            val key = identity(view) ?: return null
+            val key = identity(view, allowVisible = settings.showTranslationBarEarly) ?: return null
             if (copy.invokeUnwrapped(view) != true || excluded.any { it.invokeUnwrapped(view) != false }) return null
             return key
         }
 
         fun restoreHeight(view: WebView, message: Message, pixels: Int) {
-            if (pixels > 0 && identity(view) == message) update.invokeUnwrapped(view, pixels)
+            // An early session still needs cleanup when the user turns the option off.
+            if (pixels > 0 && identity(view, allowVisible = true) == message) update.invokeUnwrapped(view, pixels)
         }
 
         fun resize(view: WebView, cssHeight: Int) {
@@ -90,8 +101,8 @@ internal class MailTranslationHook(
         val type = loader.loadClass("com.microsoft.office.outlook.renderer.webview.MessageRenderingWebViewV2")
         renderer = Renderer(type)
 
-        fun observe(id: String, name: String, parameters: Int = 0) {
-            hooks.intercept("mail.translation.$id", type.findMethod(name, parameters)) { chain ->
+        fun observe(id: String, target: Method) {
+            hooks.intercept("mail.translation.$id", target) { chain ->
                 val result = chain.proceed()
                 (chain.thisObject as? WebView)?.let { schedule(it) }
                 result
@@ -100,15 +111,23 @@ internal class MailTranslationHook(
 
         // Reconcile after the ViewGroup finishes attaching/detaching its children. Cached
         // messages may already be complete when attached and never fire another render event.
-        observe("detach", "onDetachedFromWindow")
-        observe("destroy", "destroy")
-        observe("reuse", "prepareForReuse", 1)
-        observe("render", "render", 5)
-        observe("copy", "updateCopyAllowed", 1)
-        observe("preRender", "setIsForPreRendering", 1)
-        observe("attach", "onAttachedToWindow")
-        observe("complete", "onRenderingComplete", 1)
-        observe("ready", "onChangedToComplete", 2)
+        with(type) {
+            observe("detach", findMethod("onDetachedFromWindow"))
+            observe("destroy", findMethod("destroy"))
+            observe("reuse", findMethod("prepareForReuse", 1))
+            observe("render", findMethod("render", 5))
+            observe("copy", findMethod("updateCopyAllowed", 1))
+            observe("preRender", findMethod("setIsForPreRendering", 1))
+            observe("attach", findMethod("onAttachedToWindow"))
+            observe("complete", findMethod("onRenderingComplete", 1))
+            observe("ready", findMethod("onChangedToComplete", 2))
+        }
+        // This overload changes the state to Visible and posts Outlook's layout callbacks.
+        // Queue reconciliation after them, without touching the view on the JS bridge thread.
+        runCatching {
+            val source = loader.loadClass("com.microsoft.office.outlook.android.emailrenderer.ui.HeightChangeSource")
+            observe("renderPass", type.findMethod("onRenderingPass", Integer.TYPE, source))
+        }.onFailure { logError("Early message translation unavailable", it) }
         logDebug("Installed inline message translation")
     }
 
@@ -120,10 +139,10 @@ internal class MailTranslationHook(
     }
 
     @Synchronized
-    private fun schedule(view: WebView) {
+    private fun schedule(view: WebView, delay: Long = 0L) {
         if (stopped) return
         main.removeCallbacksAndMessages(view)
-        main.postDelayed({ reconcile(view) }, view, 0L)
+        main.postDelayed({ reconcile(view) }, view, delay)
     }
 
     @Synchronized
@@ -137,7 +156,10 @@ internal class MailTranslationHook(
             val message = if (body != null) renderer.current(view) else null
             val previous = sessions[view]
             if (previous != null) {
-                if (previous.message == message && previous.body === body) return
+                if (previous.message == message && previous.body === body) {
+                    previous.onRenderPass()
+                    return
+                }
                 remove(view)
             }
             if (message == null || body == null || engine == null) return
@@ -177,11 +199,51 @@ internal class MailTranslationHook(
         // Keep only the current result so changing the layout never submits mail again.
         private var translations: List<String>? = null
         private var busy = false
+        private var pendingLayout = false
+        private var bindRetries = 0
         private var originalHeight = 0
+        private var observer: ViewTreeObserver? = null
+        private var lastWidth = 0
+        private var lastContentHeight = 0
+
+        // Outlook can skip image-size notifications after Complete. Only a translated
+        // message needs this check, and unchanged frames never run JavaScript.
+        private val layoutListener = ViewTreeObserver.OnPreDrawListener {
+            with(view) {
+                if (isAttachedToWindow && (width != lastWidth || contentHeight != lastContentHeight)) {
+                    rememberSize()
+                    schedule(this)
+                }
+            }
+            true
+        }
+
+        private fun rememberSize() = with(view) {
+            lastWidth = width
+            lastContentHeight = contentHeight
+        }
+
+        private fun watchLayout() {
+            if (observer?.isAlive == true) return
+            rememberSize()
+            observer = view.viewTreeObserver.apply { addOnPreDrawListener(layoutListener) }
+        }
+
+        private fun stopWatchingLayout() {
+            observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(layoutListener)
+            observer = null
+        }
 
         fun bind() {
             evaluate(script.bind()) { result ->
                 val column = body.parent as? LinearLayout
+                // The first visible pass may still contain a placeholder. Give the DOM two
+                // short chances to settle, then rely on the next native pass or completion.
+                if (result != "1" && bindRetries < 2 && (pendingLayout || renderer.visible(view))) {
+                    bindRetries++
+                    schedule(view, 150L * bindRetries)
+                    return@evaluate
+                }
                 if (result != "1" || column == null || column.orientation != LinearLayout.VERTICAL) {
                     remove(view)
                     return@evaluate
@@ -203,6 +265,17 @@ internal class MailTranslationHook(
                 view.isAttachedToWindow && bodyOf(view) === body && renderer.current(view) == message
 
         private fun updateBar() = bar.display(engine.provider, bilingual, translations != null)
+
+        fun onRenderPass() {
+            if (busy) {
+                pendingLayout = true
+                return
+            }
+            if (bar.parent == null) return bind()
+            if (translations == null) return
+            // A pass can replace Outlook's layout height even if every text node survived.
+            updateLayout(script.refresh(renderer.visible(view)))
+        }
 
         private fun runAction(action: () -> Unit) {
             runCatching(action).onFailure { bar.failure(TranslationClient.failure(it)) }
@@ -288,21 +361,25 @@ internal class MailTranslationHook(
             if (texts != null && translations == null) {
                 originalHeight = with(view) { layoutParams?.height?.takeIf { it > 0 } ?: height }
             }
-            evaluate(script.display(texts, bilingual)) { result ->
-                val height = result.toIntOrNull() ?: 0
-                when {
-                    height <= 0 -> rebind()
-                    else -> {
-                        translations = texts
-                        updateBar()
-                        if (texts == null && originalHeight > 0) {
-                            renderer.restoreHeight(view, message, originalHeight)
-                        } else {
-                            renderer.resize(view, height)
-                        }
-                        if (texts == null) originalHeight = 0
-                    }
+            updateLayout(script.display(texts, bilingual, renderer.visible(view))) {
+                translations = texts
+                updateBar()
+                if (texts == null) {
+                    stopWatchingLayout()
+                    originalHeight = 0
+                } else {
+                    watchLayout()
                 }
+            }
+        }
+
+        private fun updateLayout(source: String, applied: () -> Unit = {}) {
+            evaluate(source) { result ->
+                val height = result.toIntOrNull() ?: 0
+                if (height <= 0) return@evaluate rebind()
+                // Images may have loaded since the original height was recorded.
+                renderer.resize(view, height)
+                applied()
             }
         }
 
@@ -316,7 +393,13 @@ internal class MailTranslationHook(
                         busy = false
                         if (sessions[view] !== this) return@synchronized
                         runCatching {
-                            if (current()) done(result.orEmpty()) else schedule(view)
+                            if (current()) {
+                                done(result.orEmpty())
+                                if (pendingLayout && sessions[view] === this && !busy) {
+                                    pendingLayout = false
+                                    onRenderPass()
+                                }
+                            } else schedule(view)
                         }.onFailure {
                             remove(view)
                             logError("Unable to update message translation")
@@ -331,6 +414,7 @@ internal class MailTranslationHook(
         }
 
         fun close() {
+            stopWatchingLayout()
             request?.cancel()
             request = null
             translations = null

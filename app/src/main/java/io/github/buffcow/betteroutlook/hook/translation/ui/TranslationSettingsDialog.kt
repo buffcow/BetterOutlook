@@ -11,10 +11,10 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
+import io.github.buffcow.betteroutlook.hook.settings.NativeSettingsRows
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.ui.form.EngineForm
@@ -32,23 +32,26 @@ import io.github.buffcow.betteroutlook.resource.dp
 internal class TranslationSettingsDialog(
     private val owner: Activity,
     private val settings: FeatureSettings,
+    private val controls: NativeSettingsRows,
     private val refresh: () -> Unit,
 ) {
     private val strings = ModuleResources.from(owner)
     private val forms = EngineForm.createAll(owner, settings, strings)
     private var selectedProvider = settings.translationProvider
     private val selectedForm get() = forms[selectedProvider]
-    private val enabled = Switch(owner).apply {
-        text = strings[R.string.translation_enable]
-        textSize = 16f
-        minimumHeight = owner.dp(52)
-        isChecked = settings.translationEnabled
-        setPaddingRelative(owner.dp(24), 0, owner.dp(24), 0)
+    private val enabled = controls.SwitchRow(owner, strings[R.string.translation_enable], settings.translationEnabled) {
+        if (!it) selectedForm?.cancelPending()
+        updateForm()
     }
+    private val earlyBar = controls.SwitchRow(
+        owner, strings[R.string.translation_show_bar_early], settings.showTranslationBarEarly,
+        strings[R.string.translation_show_bar_early_summary],
+    )
     private val form = LinearLayout(owner).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(owner.dp(24), 0, owner.dp(24), owner.dp(4))
-        addView(TextView(owner).apply {
+        setPadding(0, 0, 0, owner.dp(4))
+        addView(earlyBar.view, MATCH_PARENT, WRAP_CONTENT)
+        addInsetView(TextView(owner).apply {
             text = strings[R.string.translation_default_engine]
             textSize = 14f
         })
@@ -65,12 +68,8 @@ internal class TranslationSettingsDialog(
             })
         }
     }
-    private val bilingual = Switch(owner).apply {
-        text = strings[R.string.translation_default_bilingual]
-        textSize = 15f
-        minimumHeight = owner.dp(48)
-        isChecked = settings.bilingual
-    }
+    private val bilingual = controls.SwitchRow(owner, strings[R.string.translation_default_bilingual], settings.bilingual)
+    private val switches = listOf(enabled, earlyBar, bilingual)
     private val notice = TextView(owner).apply { textSize = 13f }
     private val status = TranslationStatusView(owner).apply {
         setPadding(0, owner.dp(6), 0, owner.dp(6))
@@ -82,6 +81,14 @@ internal class TranslationSettingsDialog(
     }
     private lateinit var dialog: AlertDialog
     private var task: TranslationClient.Task? = null
+
+    private fun LinearLayout.addInsetView(child: View) {
+        // Match the 16 dp of horizontal padding built into Outlook's toggle rows.
+        val inset = owner.dp(16)
+        addView(child, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            setMargins(inset, 0, inset, 0)
+        })
+    }
 
     fun show(onDismiss: () -> Unit) {
         engines.setOnCheckedChangeListener { group, id ->
@@ -95,26 +102,23 @@ internal class TranslationSettingsDialog(
             }
         }
         with(form) {
-            addView(engines, MATCH_PARENT, WRAP_CONTENT)
-            addView(bilingual, MATCH_PARENT, WRAP_CONTENT)
+            addInsetView(engines)
+            addView(bilingual.view, MATCH_PARENT, WRAP_CONTENT)
             forms.values.forEach { fields ->
                 with(fields) {
                     bind(status::clear)
-                    addView(view, MATCH_PARENT, WRAP_CONTENT)
+                    addInsetView(view)
                 }
             }
-            addView(notice)
-            addView(test)
-            addView(status)
+            addInsetView(notice)
+            addInsetView(test)
+            addInsetView(status)
         }
         val page = LinearLayout(owner).apply {
             orientation = LinearLayout.VERTICAL
-            addView(enabled, MATCH_PARENT, WRAP_CONTENT)
+            setPadding(owner.dp(8), 0, owner.dp(8), 0)
+            addView(enabled.view, MATCH_PARENT, WRAP_CONTENT)
             addView(form, MATCH_PARENT, WRAP_CONTENT)
-        }
-        enabled.setOnCheckedChangeListener { _, checked ->
-            if (!checked) selectedForm?.cancelPending()
-            updateForm()
         }
         val content = ScrollView(owner).apply { addView(page, MATCH_PARENT, WRAP_CONTENT) }
         dialog = AlertDialog.Builder(owner)
@@ -125,9 +129,13 @@ internal class TranslationSettingsDialog(
             .setNeutralButton(strings[R.string.translation_clear_engine], null)
             .create()
         with(dialog) {
-            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            window?.apply {
+                addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                controls.attachDialogOwners(owner, decorView)
+            }
             setOnDismissListener {
                 task?.cancel()
+                switches.forEach { it.dispose() }
                 forms.values.forEach { it.dispose() }
                 onDismiss()
             }
@@ -179,6 +187,7 @@ internal class TranslationSettingsDialog(
         val provider = selectedProvider
         val buildEngine = selectedForm?.snapshot()
         val showBoth = bilingual.isChecked
+        val showBarEarly = earlyBar.isChecked
         setBusy(true)
         status.info(strings[if (testOnly) R.string.translation_testing else R.string.translation_saving])
         task = settings.translationClient.submit({
@@ -194,7 +203,7 @@ internal class TranslationSettingsDialog(
                     if (testOnly) {
                         status.success(strings[R.string.translation_test_success])
                     } else {
-                        settings.saveTranslation(engine, showBoth)
+                        settings.saveTranslation(engine, showBoth, showBarEarly)
                         refresh()
                         dialog.dismiss()
                     }
@@ -205,7 +214,8 @@ internal class TranslationSettingsDialog(
     }
 
     private fun setBusy(busy: Boolean) {
-        listOf(enabled, bilingual, test).forEach { it.isEnabled = !busy }
+        switches.forEach { it.isEnabled = !busy }
+        test.isEnabled = !busy
         forms.values.forEach { it.setBusy(busy) }
         with(engines) {
             for (index in 0 until childCount) getChildAt(index).isEnabled = !busy

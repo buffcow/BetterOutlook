@@ -19,32 +19,49 @@ internal class TranslationScript {
     private fun script(body: String) = """
         (() => {
             const root = document.querySelector('.ms-outlook-html-content-root');
-            if (!root) return -1;
             const key = Symbol.for('io.github.buffcow.betteroutlook.translation');
             const token = '$token';
-            const state = root[key];
+            const state = document[key];
             $body
         })()
     """.trimIndent()
 
     fun bind() = script(
         """
-        if (state) state.restore();
+        if (state) {
+            state.restore();
+            delete document[key];
+        }
+        if (!root) return -1;
         if (!root.textContent.trim()) return 0;
-        root[key] = {
-            token, first: root.firstChild, last: root.lastChild, edits: [], layers: [],
+        document[key] = {
+            token, root, edits: [], layers: [], paint: null, unguard: null, painted: false,
             clearDisplay() {
+                this.painted = false;
+                // A bilingual layer may itself be the last child of the root.
                 for (const layer of this.layers) layer.remove();
                 this.layers.length = 0;
                 for (const edit of this.edits) {
                     const [node, original, replacement] = edit;
-                    if (root.contains(node) && node.data === replacement) node.data = original;
+                    if (node.data === replacement && (this.root.contains(node) || node.isConnected)) node.data = original;
                     edit.length = 2;
                 }
             },
             restore() {
+                if (this.unguard) this.unguard();
                 this.clearDisplay();
                 this.edits.length = 0;
+                this.paint = null;
+                this.collect = null;
+            },
+            measure(root) {
+                // Mirror the renderer's bottom anchor and CSS-pixel measurement after reflow.
+                const rect = root.getBoundingClientRect();
+                const anchor = document.getElementById('ms-outlook-bottom-anchor');
+                const bottom = Math.max(rect.top + Math.max(rect.height, root.scrollHeight),
+                    anchor ? anchor.getBoundingClientRect().bottom : 0);
+                const padding = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+                return Math.ceil(Math.max(document.documentElement.offsetHeight, bottom + scrollY + padding));
             }
         };
         return 1;
@@ -55,7 +72,7 @@ internal class TranslationScript {
         """
         if (state && state.token === token) {
             state.restore();
-            delete root[key];
+            delete document[key];
         }
     """
     )
@@ -63,39 +80,51 @@ internal class TranslationScript {
     fun extract() = script(
         """
         $CHECK_DOCUMENT
-        state.edits.length = 0;
+        if (root !== state.root) return -1;
+        state.restore();
         $VISIBLE_TEXT
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        const texts = [];
-        const nodes = [];
-        let size = 0;
-        let node;
-        while ((node = walker.nextNode())) {
-            const original = node.data;
-            const text = original.trim();
-            if (!/\p{L}/u.test(text) || /^(?:https?:\/\/|mailto:|[^\s@]+@)/i.test(text)) continue;
-            if (!visible(node)) continue;
-            size += text.length;
-            if (size > 40000 || texts.length >= 512 || text.length > 6000) return -2;
-            nodes.push([node, original]);
-            texts.push(text);
-        }
-        state.edits = nodes;
-        return texts;
+        state.collect = root => {
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            const nodes = [];
+            let size = 0;
+            let node;
+            while ((node = walker.nextNode())) {
+                const original = node.data;
+                const text = original.trim();
+                if (!/\p{L}/u.test(text) || /^(?:https?:\/\/|mailto:|[^\s@]+@)/i.test(text)) continue;
+                if (!visible(node)) continue;
+                size += text.length;
+                if (size > 40000 || nodes.length >= 512 || text.length > 6000) return null;
+                nodes.push([node, original]);
+            }
+            return nodes;
+        };
+        const edits = state.collect(root);
+        if (!edits) return -2;
+        state.edits = edits;
+        return edits.map(([, original]) => original.trim());
     """
     )
 
     // Only serialized JSON strings enter the script. No HTML parsing, link rewrites or JS interface.
-    fun display(translations: List<String>?, bilingual: Boolean) = script(
+    fun display(translations: List<String>?, bilingual: Boolean, early: Boolean) = script(
         """
         $CHECK_DOCUMENT
         const values = ${translations?.let { JSONArray(it).toString() } ?: "null"};
         if (values === null) {
-            state.edits.length = 0;
-        } else {
-            $VISIBLE_TEXT
-            if (values.length !== state.edits.length || state.edits.some(([node, original]) =>
-                !root.contains(node) || node.data !== original || !visible(node))) return -1;
+            state.restore();
+            state.root = root;
+            return state.measure(root);
+        }
+        $VISIBLE_TEXT
+        state.paint = root => {
+            state.clearDisplay();
+            // If Outlook rebuilt the DOM, only reuse a result for the same ordered source text.
+            const edits = state.collect(root);
+            if (!edits || edits.length !== values.length || edits.length !== state.edits.length ||
+                edits.some(([, s], i) => s.trim() !== state.edits[i][1].trim())) return false;
+            state.edits = edits;
+            state.root = root;
             if ($bilingual) {
                 $BILINGUAL
             } else {
@@ -105,22 +134,57 @@ internal class TranslationScript {
                     node.data = edit[2];
                 });
             }
+            state.painted = true;
+            return true;
+        };
+        if (!state.paint(root)) return -1;
+        if ($early && !state.unguard) {
+            $ORIGINAL_SNAPSHOT
         }
-        // Mirror the renderer's bottom anchor and CSS-pixel measurement after reflow.
-        const rect = root.getBoundingClientRect();
-        const anchor = document.getElementById('ms-outlook-bottom-anchor');
-        const bottom = Math.max(rect.top + Math.max(rect.height, root.scrollHeight),
-            anchor ? anchor.getBoundingClientRect().bottom : 0);
-        const padding = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
-        return Math.ceil(Math.max(document.documentElement.offsetHeight, bottom + scrollY + padding));
+        return state.measure(root);
+    """)
+
+    fun refresh(early: Boolean) = script(
+        """
+        $CHECK_DOCUMENT
+        if (!state.paint) return -1;
+        if (!$early && state.unguard) state.unguard();
+        // Ordinary image reflow only needs a measurement. Leave intact bilingual layers alone.
+        const intact = state.painted && root === state.root &&
+            state.edits.every(([node, original, replacement]) =>
+                root.contains(node) && node.data === (replacement ?? original)) &&
+            state.layers.every(layer => root.contains(layer));
+        if (!intact && !state.paint(root)) return -1;
+        return state.measure(root);
     """)
 
     private companion object {
         const val CHECK_DOCUMENT = """
-            if (!state || state.token !== token) return -1;
-            // A bilingual layer may itself be the last child of the root.
-            state.clearDisplay();
-            if (root.firstChild !== state.first || root.lastChild !== state.last) return -1;
+            if (!root || !state || state.token !== token) return -1;
+        """
+
+        const val ORIGINAL_SNAPSHOT = """
+            // Outlook 5.2648.2 reads the final height and HTML synchronously. Let it measure
+            // the original once, then restore the current translation before the next frame.
+            const api = window.htmlApi;
+            const request = api?.requestRenderingResult;
+            if (typeof request === 'function') {
+                const snapshot = function(...args) {
+                    if (api.requestRenderingResult !== snapshot || !state.unguard) return request.apply(this, args);
+                    state.unguard();
+                    state.clearDisplay();
+                    try {
+                        return request.apply(this, args);
+                    } finally {
+                        if (state.paint) state.paint(state.root);
+                    }
+                };
+                api.requestRenderingResult = snapshot;
+                state.unguard = () => {
+                    if (api.requestRenderingResult === snapshot) api.requestRenderingResult = request;
+                    state.unguard = null;
+                };
+            }
         """
 
         const val VISIBLE_TEXT = """
