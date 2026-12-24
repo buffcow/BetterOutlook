@@ -4,9 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
-import io.github.buffcow.betteroutlook.hook.translation.TranslationClient
-import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig
-import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig.Engine
+import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
+import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
+import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.logError
 
 /**
@@ -59,22 +59,31 @@ internal class FeatureSettings(loader: ClassLoader) {
 
     val translationClient = TranslationClient()
 
-    val translationEngine get() = TranslationConfig.selected(store)
+    val translationProvider get() = TranslationProvider.selected(store?.getString(TRANSLATION_ENGINE, null))
     val bilingual get() = store?.getBoolean(BILINGUAL, false) ?: false
 
-    fun translationConfig(engine: Engine = translationEngine): TranslationConfig? =
-        store?.let { TranslationConfig.load(it, engine) }
+    fun translationEngine() = translationEngine(translationProvider)
 
-    fun saveTranslation(config: TranslationConfig, bilingual: Boolean) {
+    fun <T : TranslationEngine> translationEngine(provider: TranslationProvider<T>): T? =
+        store?.let(provider::load)
+
+    fun saveTranslation(engine: TranslationEngine, bilingual: Boolean) {
         with(checkNotNull(store).edit()) {
-            config.writeTo(this)
+            putString(TRANSLATION_ENGINE, engine.provider.id)
+            engine.writeTo(this)
             putBoolean(BILINGUAL, bilingual)
             putBoolean(TRANSLATION_PREVIEW, true)
             apply()
         }
     }
 
-    fun clearTranslation(engine: Engine) = TranslationConfig.clear(checkNotNull(store), engine)
+    fun clearTranslation(provider: TranslationProvider<*>) {
+        with(checkNotNull(store).edit()) {
+            provider.clear(this)
+            // Do not silently route subsequent mail to the other saved service.
+            apply()
+        }
+    }
 
     var translationEnabled: Boolean
         get() = store?.getBoolean(TRANSLATION_PREVIEW, true) ?: true
@@ -82,6 +91,7 @@ internal class FeatureSettings(loader: ClassLoader) {
 
     private companion object {
         const val BILINGUAL = "translation_bilingual"
+        const val TRANSLATION_ENGINE = "translation_engine"
         const val TRANSLATION_PREVIEW = "translation_preview"
         const val BLOCK_ADS = "block_inbox_ads"
         const val MARK_ALL_READ = "mark_all_read"

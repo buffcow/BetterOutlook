@@ -1,4 +1,4 @@
-package io.github.buffcow.betteroutlook.hook.translation
+package io.github.buffcow.betteroutlook.hook.translation.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
@@ -14,10 +14,11 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import io.github.buffcow.betteroutlook.R
-import io.github.buffcow.betteroutlook.hook.translation.TranslationConfig.Engine
+import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
+import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
 import io.github.buffcow.betteroutlook.resource.ModuleResources
+import io.github.buffcow.betteroutlook.resource.dp
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
-import kotlin.math.roundToInt
 
 /**
  * An accessible translation action and message-specific options styled with Outlook's Fluent resources.
@@ -33,7 +34,7 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     private val label = textView("TextAppearance.Outlook.Body2")
     private val action = textView("TextAppearance.Outlook.Body2Strong").apply {
         setTextColor(accent)
-        setPaddingRelative(dp(12), 0, 0, 0)
+        setPaddingRelative(context.dp(12), 0, 0, 0)
     }
     private val options = ImageButton(context, null, android.R.attr.borderlessButtonStyle).apply {
         contentDescription = strings[R.string.translation_options]
@@ -46,11 +47,11 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(48)
-        setPaddingRelative(dp(12), 0, 0, 0)
+        minimumHeight = context.dp(48)
+        setPaddingRelative(context.dp(12), 0, 0, 0)
         isFocusable = true
         val surface = GradientDrawable().apply {
-            cornerRadius = dp(8).toFloat()
+            cornerRadius = context.dp(8).toFloat()
             setColor(accent.withAlpha(18))
         }
         background = RippleDrawable(ColorStateList.valueOf(accent.withAlpha(40)), surface, null)
@@ -61,37 +62,37 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
                 setImageResource(icon)
                 imageTintList = ColorStateList.valueOf(accent)
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) })
+            }, LayoutParams(context.dp(22), context.dp(22)).apply { marginEnd = context.dp(10) })
         }
         addView(label, LayoutParams(0, WRAP_CONTENT, 1f))
         addView(action, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        addView(options, dp(48), dp(48))
+        addView(options, context.dp(48), context.dp(48))
     }
 
     override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
 
-    fun display(engine: Engine, bilingual: Boolean, translated: Boolean) {
+    fun display(provider: TranslationProvider<*>, bilingual: Boolean, translated: Boolean) {
         with(strings) {
             val mode = if (bilingual) R.string.translation_bilingual else R.string.translation_simplified_chinese
             val button = if (translated) R.string.translation_show_original else R.string.translation_translate
-            show(getString(R.string.translation_bar_title, get(engine.title), get(mode)), get(button))
+            show(getString(R.string.translation_bar_title, get(provider.title), get(mode)), get(button))
         }
     }
 
     fun onOptions(open: () -> Unit) = options.setOnClickListener { open() }
 
     fun showOptions(
-        engine: Engine,
+        provider: TranslationProvider<*>,
         bilingual: Boolean,
-        configured: (Engine) -> Boolean,
-        selectEngine: (Engine) -> Unit,
+        configured: (TranslationProvider<*>) -> Boolean,
+        selectEngine: (TranslationProvider<*>) -> Unit,
         selectMode: (Boolean) -> Unit,
     ) {
         popup?.dismiss()
         popup = PopupMenu(context, options, Gravity.END).apply {
             with(menu) {
                 setGroupDividerEnabled(true)
-                Engine.entries.forEach { item ->
+                TranslationProvider.entries.forEach { item ->
                     val available = configured(item)
                     val title = with(strings) {
                         val name = get(item.title)
@@ -99,7 +100,7 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
                     }
                     add(1, Menu.NONE, Menu.NONE, title).apply {
                         isEnabled = available
-                        isChecked = item == engine
+                        isChecked = item == provider
                         setOnMenuItemClickListener {
                             selectEngine(item)
                             true
@@ -153,8 +154,6 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         if (appearance != 0) setTextAppearance(appearance) else textSize = 14f
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-
-    private fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
 
     private fun Int.withAlpha(alpha: Int) = (this and 0x00ffffff) or (alpha shl 24)
 }

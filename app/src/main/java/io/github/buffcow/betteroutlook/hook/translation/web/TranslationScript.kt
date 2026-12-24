@@ -1,4 +1,4 @@
-package io.github.buffcow.betteroutlook.hook.translation
+package io.github.buffcow.betteroutlook.hook.translation.web
 
 import org.json.JSONArray
 import java.util.UUID

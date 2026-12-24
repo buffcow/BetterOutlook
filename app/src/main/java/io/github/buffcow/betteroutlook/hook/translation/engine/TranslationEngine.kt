@@ -1,0 +1,77 @@
+package io.github.buffcow.betteroutlook.hook.translation.engine
+
+import android.content.SharedPreferences
+import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
+import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
+
+/**
+ * Translates ordered message segments using one immutable provider configuration.
+ * Decrypted credentials and intermediate results live only for the duration of a worker request.
+ *
+ * @author qingyu
+ * Email: 42611305+buffcow@users.noreply.github.com
+ * <p>Create on 2026/12/24 10:46</p>
+ */
+internal abstract class TranslationEngine(
+    val provider: TranslationProvider<*>,
+    private val maxSegments: Int = Int.MAX_VALUE,
+    private val maxCharacters: Int = Int.MAX_VALUE,
+) {
+    init {
+        require(maxSegments > 0 && maxCharacters > 0) { "Translation batch limits must be positive" }
+    }
+
+    /** Stages provider-specific settings without changing other providers or committing the editor. */
+    open fun writeTo(editor: SharedPreferences.Editor) = Unit
+
+    /**
+     * Processes [texts] in order on the worker that owns [task]. A single long segment
+     * stays intact so every returned item still corresponds to exactly one original node.
+     * No partial result is published if a batch fails, is cancelled or exceeds the output limit.
+     */
+    fun translate(task: TranslationClient.Task, texts: List<String>): List<String> {
+        task.ensureActive()
+        val headers = requestHeaders()
+        val translated = ArrayList<String>(texts.size)
+        var outputSize = 0
+        while (translated.size < texts.size) {
+            task.ensureActive()
+            val start = translated.size
+            var end = start
+            var length = 0
+            while (end < texts.size && end - start < maxSegments) {
+                val next = texts[end].length
+                if (end > start && length + next > maxCharacters) break
+                length += next
+                end++
+            }
+            val result = translateBatch(task, headers, texts.subList(start, end), start)
+            if (result.size != end - start) throw TranslationFailure.invalid()
+            for (value in result) {
+                task.ensureActive()
+                outputSize += value.length
+                if (value.isBlank() || outputSize > MAX_OUTPUT_CHARS) throw TranslationFailure.invalid()
+                translated.add(value)
+            }
+        }
+        return translated
+    }
+
+    /** Builds authentication headers once per translation. The default sends no credentials. */
+    protected open fun requestHeaders(): Map<String, String> = emptyMap()
+
+    /**
+     * Translates one batch using [task] for cancellable I/O. [offset] is the first segment's
+     * index in the full message. Implementations must return the translations in input order.
+     */
+    protected abstract fun translateBatch(
+        task: TranslationClient.Task,
+        headers: Map<String, String>,
+        texts: List<String>,
+        offset: Int,
+    ): List<String>
+
+    private companion object {
+        const val MAX_OUTPUT_CHARS = 160_000
+    }
+}

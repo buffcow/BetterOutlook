@@ -1,0 +1,71 @@
+package io.github.buffcow.betteroutlook.hook.translation.engine
+
+import android.content.SharedPreferences
+import io.github.buffcow.betteroutlook.R
+import io.github.buffcow.betteroutlook.hook.translation.config.TranslationCredential
+import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URL
+
+/**
+ * Translates through Azure Translator v3 using a subscription key and an optional resource region.
+ *
+ * @author qingyu
+ * Email: 42611305+buffcow@users.noreply.github.com
+ * <p>Create on 2026/12/24 10:47</p>
+ */
+internal class AzureTranslatorEngine private constructor(
+    val region: String,
+    private val encrypted: String,
+) : MicrosoftTranslationEngine(Companion, endpoint) {
+    override fun requestHeaders() = buildMap {
+        put("Ocp-Apim-Subscription-Key", TranslationCredential.decrypt(encrypted, endpoint))
+        if (region.isNotEmpty()) put("Ocp-Apim-Subscription-Region", region)
+    }
+
+    // The document limits (512 segments, 40k characters) fit a single v3 request.
+    override fun encode(texts: List<String>) = JSONArray().apply {
+        texts.forEach { put(JSONObject().put("Text", it)) }
+    }
+
+    override fun httpError(code: Int) = when (code) {
+        401, 403 -> TranslationFailure(R.string.translation_error_azure_auth)
+        else -> TranslationFailure.http(code)
+    }
+
+    override fun writeTo(editor: SharedPreferences.Editor) {
+        editor.putString(REGION, region).putString(KEY, encrypted)
+    }
+
+    companion object : TranslationProvider<AzureTranslatorEngine>(
+        "microsoft", R.string.translation_engine_microsoft, R.string.translation_azure_notice,
+    ) {
+        private val endpoint = URL(
+            "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=zh-Hans&textType=plain"
+        )
+        private const val KEY = "translation_microsoft_key_encrypted"
+        private const val REGION = "translation_microsoft_region"
+
+        override fun load(store: SharedPreferences): AzureTranslatorEngine? = with(store) {
+            AzureTranslatorEngine(getString(REGION, "").orEmpty(), getString(KEY, null) ?: return null)
+        }
+
+        override fun clear(editor: SharedPreferences.Editor) {
+            editor.remove(KEY).remove(REGION)
+        }
+
+        fun fromInput(region: String, key: String, saved: AzureTranslatorEngine?): AzureTranslatorEngine {
+            val location = region.lowercase().let { if (it == "global") "" else it }
+            if (!location.matches(Regex("[a-z0-9-]{0,64}"))) {
+                throw TranslationFailure(R.string.translation_error_region)
+            }
+            val encrypted = if (key.isEmpty()) {
+                saved?.encrypted ?: throw TranslationFailure(R.string.translation_error_azure_key)
+            } else {
+                TranslationCredential.encrypt(key, endpoint)
+            }
+            return AzureTranslatorEngine(location, encrypted)
+        }
+    }
+}

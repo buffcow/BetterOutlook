@@ -7,6 +7,7 @@ import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.OutlookCompose
+import io.github.buffcow.betteroutlook.hook.translation.ui.TranslationSettingsDialog
 import io.github.buffcow.betteroutlook.logError
 import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.outlookResourceId

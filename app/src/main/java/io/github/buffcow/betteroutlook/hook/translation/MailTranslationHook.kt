@@ -11,8 +11,14 @@ import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.HookInstaller
 import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
+import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
+import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
+import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
+import io.github.buffcow.betteroutlook.hook.translation.ui.TranslationBar
+import io.github.buffcow.betteroutlook.hook.translation.web.TranslationScript
 import io.github.buffcow.betteroutlook.logDebug
 import io.github.buffcow.betteroutlook.logError
+import io.github.buffcow.betteroutlook.resource.dp
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import org.json.JSONArray
 import java.util.WeakHashMap
@@ -126,16 +132,16 @@ internal class MailTranslationHook(
         runCatching {
             val active = view.isAttachedToWindow && !renderer.destroyed(view)
             if (active) attached[view] = Unit else attached.remove(view)
-            val config = if (active && settings.translationEnabled) settings.translationConfig() else null
-            val body = if (config != null) bodyOf(view) else null
+            val engine = if (active && settings.translationEnabled) settings.translationEngine() else null
+            val body = if (engine != null) bodyOf(view) else null
             val message = if (body != null) renderer.current(view) else null
             val previous = sessions[view]
             if (previous != null) {
                 if (previous.message == message && previous.body === body) return
                 remove(view)
             }
-            if (message == null || body == null || config == null) return
-            val session = Session(view, body, message, config)
+            if (message == null || body == null || engine == null) return
+            val session = Session(view, body, message, engine)
             sessions[view] = session
             session.bind()
         }.onFailure {
@@ -161,7 +167,7 @@ internal class MailTranslationHook(
         val view: WebView,
         val body: ViewGroup,
         val message: Message,
-        private var config: TranslationConfig,
+        private var engine: TranslationEngine,
     ) {
         private val script = TranslationScript()
         private val bar = TranslationBar(body.context)
@@ -180,18 +186,14 @@ internal class MailTranslationHook(
                     remove(view)
                     return@evaluate
                 }
-                val margin = (16 * body.resources.displayMetrics.density).toInt()
+                val margin = body.context.dp(16)
                 val params = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(margin, 0, margin, 0) }
                 with(bar) {
                     updateBar()
-                    setOnClickListener {
-                        runCatching { toggle() }.onFailure { failure(TranslationClient.failure(it)) }
-                    }
-                    onOptions {
-                        runCatching { openOptions() }.onFailure { failure(TranslationClient.failure(it)) }
-                    }
+                    setOnClickListener { runAction { toggle() } }
+                    onOptions { runAction { openOptions() } }
                 }
                 with(column) { addView(bar, indexOfChild(body), params) }
             }
@@ -200,17 +202,21 @@ internal class MailTranslationHook(
         private fun current(): Boolean = sessions[view] === this && settings.translationEnabled &&
                 view.isAttachedToWindow && bodyOf(view) === body && renderer.current(view) == message
 
-        private fun updateBar() = bar.display(config.engine, bilingual, translations != null)
+        private fun updateBar() = bar.display(engine.provider, bilingual, translations != null)
+
+        private fun runAction(action: () -> Unit) {
+            runCatching(action).onFailure { bar.failure(TranslationClient.failure(it)) }
+        }
 
         private fun openOptions() {
             if (busy || request != null || !current()) return
             bar.showOptions(
-                config.engine, bilingual,
-                configured = { settings.translationConfig(it) != null },
-                selectEngine = { engine ->
+                engine.provider, bilingual,
+                configured = { settings.translationEngine(it) != null },
+                selectEngine = { provider ->
                     changeOption {
-                        if (engine == config.engine) return@changeOption
-                        config = settings.translationConfig(engine) ?: return@changeOption
+                        if (provider == engine.provider) return@changeOption
+                        engine = settings.translationEngine(provider) ?: return@changeOption
                         // A provider change requires a fresh tap before sharing message text.
                         if (translations == null) updateBar() else display(null)
                     }
@@ -226,9 +232,9 @@ internal class MailTranslationHook(
         }
 
         private fun changeOption(change: () -> Unit) {
-            runCatching {
+            runAction {
                 if (!busy && request == null && current()) change()
-            }.onFailure { bar.failure(TranslationClient.failure(it)) }
+            }
         }
 
         private fun toggle() {
@@ -262,13 +268,13 @@ internal class MailTranslationHook(
                     bar.failure(TranslationFailure(R.string.translation_error_empty))
                     return@evaluate
                 }
-                val provider = config
-                request = settings.translationClient.submit({ translate(provider, texts) }) { result ->
+                val selected = engine
+                request = settings.translationClient.submit({ selected.translate(this, texts) }) { result ->
                     request = null
-                    runCatching {
+                    runAction {
                         if (!current()) schedule(view)
                         else display(result.getOrThrow())
-                    }.onFailure { bar.failure(TranslationClient.failure(it)) }
+                    }
                 }
             }
         }

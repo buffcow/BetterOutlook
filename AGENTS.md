@@ -5,6 +5,8 @@
 BetterOutlook is a single-module Android application and LSPosed(Xposed) module.
 
 - `app/src/main/java/io/github/buffcow/betteroutlook/` contains the Kotlin sources. `MainModule.kt` is the Xposed entry point.
+- Under `hook/translation/`, add engines in `engine/` and register them in `TranslationProvider.entries`. For engines
+  that need user input, add a form in `ui/form/` and register it in `EngineForm.createAll()`.
 - `app/src/main/res/` contains Android resources, including default and Chinese strings.
 - `app/src/main/resources/META-INF/xposed/` defines module metadata, entry classes, and package scope.
 - `app/src/main/keepRules/` contains release optimization rules.
@@ -37,6 +39,10 @@ The project targets Java 11 bytecode and uses the Gradle-managed JVM toolchain c
 ## Coding Style & Naming Conventions
 
 - Follow Android Studio defaults: 4-space indentation, clear imports, and small focused classes.
+- Prefer an abstraction when several implementations share a clear contract or when it isolates behavior that varies
+  independently. Keep the abstraction small and focused on the shared responsibility.
+- When two or more places use the same logic, prefer extracting it into a shared function or component and reusing it.
+  Keep unrelated behavior separate even when the code looks similar.
 - Keep package names lowercase, classes in `UpperCamelCase`, methods and fields in `lowerCamelCase`, and constants in
   `UPPER_SNAKE_CASE`.
 - Android resource names should stay `lowercase_snake_case`, for example `ic_launcher_round` or `backup_rules.xml`.
