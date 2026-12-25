@@ -1,17 +1,21 @@
 package io.github.buffcow.betteroutlook.hook.translation.ui
 
 import android.app.Activity
+import android.content.Context
 import android.view.View
+import android.widget.Toast
 import androidx.annotation.StringRes
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings.TranslationChange
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
+import io.github.buffcow.betteroutlook.hook.translation.engine.OpenAICompatibleEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.ui.form.EngineForm
 import io.github.buffcow.betteroutlook.resource.ModuleResources
+import java.util.Locale
 
 /**
  * Shares immediate settings changes, cache cleanup and engine submissions between the
@@ -65,13 +69,38 @@ internal class TranslationSettingsActions(
         if (!value) TranslationCache.invalidatePending()
     }
 
+    fun selectProvider(provider: TranslationProvider<*>) {
+        if (settings.translationProvider == provider) return
+        settings.translationProvider = provider
+        refresh(TranslationChange.REBIND)
+    }
+
+    private fun clearCacheFiles(context: Context) = runCatching { TranslationCache.clear(context) }.isSuccess
+
     fun clearCache(status: TranslationStatusView) {
         val context = owner.applicationContext
         runTask(R.string.translation_clearing_cache, status, {
-            runCatching { TranslationCache.clear(context) }.isSuccess
+            clearCacheFiles(context)
         }) { cleared ->
             if (cleared) status.success(strings[R.string.translation_cache_cleared])
             else status.failure(strings[R.string.translation_cache_clear_failed])
+        }
+    }
+
+    fun clearCache(onResult: (Boolean) -> Unit) {
+        if (task != null) return
+        val context = owner.applicationContext
+        setBusy(true)
+        task = settings.translationClient.submit({
+            clearCacheFiles(context)
+        }) completed@{ result ->
+            task = null
+            if (owner.run { isDestroyed || isFinishing }) return@completed
+            setBusy(false)
+            val cleared = result.getOrDefault(false)
+            val message = if (cleared) R.string.translation_cache_cleared else R.string.translation_cache_clear_failed
+            Toast.makeText(owner, strings[message], Toast.LENGTH_SHORT).show()
+            onResult(cleared)
         }
     }
 
@@ -89,6 +118,7 @@ internal class TranslationSettingsActions(
         testOnly: Boolean,
         status: TranslationStatusView,
         onSaved: () -> Unit,
+        selectAsDefault: Boolean = false,
     ) {
         if (task != null || !settings.translationEnabled) return
         val resolved = settings.translationTarget ?: TranslationLanguage.automatic(owner)
@@ -104,9 +134,22 @@ internal class TranslationSettingsActions(
             engine
         }) { engine ->
             if (testOnly) {
-                status.success(strings[R.string.translation_test_success])
+                val aiDuration = (engine as? OpenAICompatibleEngine)?.lastDurationMillis
+                if (engine is OpenAICompatibleEngine && aiDuration != null) {
+                    val streamLabel = when (engine.streamingSupported) {
+                        true -> R.string.translation_stream_supported
+                        false -> R.string.translation_stream_unsupported
+                        null -> R.string.translation_stream_disabled
+                    }
+                    val message = strings.getString(
+                        R.string.translation_test_ai_success, formatDuration(aiDuration), strings[streamLabel],
+                    )
+                    status.success(message)
+                } else {
+                    status.success(strings[R.string.translation_test_success])
+                }
             } else {
-                settings.saveTranslationEngine(engine)
+                settings.saveTranslationEngine(engine, selectAsDefault)
                 form?.onSaved()
                 refresh(TranslationChange.REBIND)
                 onSaved()
@@ -135,6 +178,9 @@ internal class TranslationSettingsActions(
             )
         }
     }
+
+    private fun formatDuration(millis: Long): String =
+        if (millis < 1000L) "$millis ms" else String.format(Locale.US, "%.2f s", millis / 1000.0)
 
     fun cancel() {
         task?.cancel()

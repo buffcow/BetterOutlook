@@ -1,18 +1,17 @@
 package io.github.buffcow.betteroutlook.hook.translation.ui
 
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.LinearLayout
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.activity.ActivityProxyHook
 import io.github.buffcow.betteroutlook.hook.settings.BaseSettingsActivity
 import io.github.buffcow.betteroutlook.hook.settings.SettingsPages
+import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.AzureTranslatorEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.OpenAICompatibleEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
-import io.github.buffcow.betteroutlook.resource.dp
+import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 
 /**
  * Edits immediate translation preferences and lists the available engine pages.
@@ -27,6 +26,8 @@ internal class TranslationSettingsActivity(
     pages: SettingsPages,
 ) : BaseSettingsActivity(proxy, pages, R.string.settings_translation) {
     private var clearing = false
+    private var hasCache = false
+    private var cacheCheck: TranslationClient.Task? = null
     private val actions by lazy {
         TranslationSettingsActions(this, settings, strings, pages.refreshTranslation) {
             clearing = it
@@ -40,12 +41,12 @@ internal class TranslationSettingsActivity(
         picker = language
         list.toggle(
             "local_language", R.string.translation_enable, checked = settings::translationEnabled,
-            enabled = { !clearing }, change = actions::enable
+            enabled = { !clearing }, change = actions::enable,
         )
         val options = list.sublist()
         with(options) {
-            navigate("globe", R.string.translation_target, { language.label(settings.translationTarget) }) { anchor ->
-                language.show(settings.translationTarget, anchor) {
+            dropdown("globe", R.string.translation_target, { language.label(settings.translationTarget) }) { anchor ->
+                language.show(settings.translationTarget, anchor, Gravity.END) {
                     actions.target(it)
                     refresh()
                 }
@@ -57,10 +58,13 @@ internal class TranslationSettingsActivity(
                     AzureTranslatorEngine -> "cloud"
                     else -> "book_globe"
                 }
-                navigate(
+                radioNavigate(
                     icon, provider.title,
                     summary = { engineStatus(provider) },
                     summaryColor = { engineStatusColor(provider) },
+                    selected = { settings.translationProvider == provider },
+                    canSelect = { settings.translationEngine(provider) != null },
+                    onSelect = { actions.selectProvider(provider) },
                 ) {
                     open(SettingsPages.engine(provider))
                 }
@@ -87,21 +91,24 @@ internal class TranslationSettingsActivity(
                 "archive", R.string.translation_cache, R.string.translation_cache_summary,
                 settings::cacheTranslations, { !clearing }, actions::cache,
             )
-            val feedback = TranslationStatusView(context).apply {
-                textSize = 13.5f
-                visibility = View.GONE
-            }
-            val clear = action("delete", R.string.translation_clear_cache) { actions.clearCache(feedback) }
-            bind {
-                clear.apply {
-                    isEnabled = !clearing
-                    alpha = if (clearing) 0.45f else 1f
+            val clear = action("delete", R.string.translation_clear_cache) {
+                if (hasCache && !clearing) {
+                    actions.clearCache { cleared ->
+                        if (cleared) {
+                            hasCache = false
+                            list.refresh()
+                        } else {
+                            refreshCacheState()
+                        }
+                    }
                 }
             }
-            endCard()
-            addView(feedback, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                setMargins(context.dp(20), context.dp(8), context.dp(20), 0)
-            })
+            bind {
+                clear.apply {
+                    isEnabled = !clearing && hasCache
+                    alpha = if (isEnabled) 1f else 0.45f
+                }
+            }
         }
         list.endCard()
         list.addView(options)
@@ -111,14 +118,30 @@ internal class TranslationSettingsActivity(
                 if (visibility == View.VISIBLE) refresh()
             }
         }
+        refreshCacheState()
+    }
+
+    override fun onPageResume() {
+        refreshCacheState()
+    }
+
+    private fun refreshCacheState() {
+        cacheCheck?.cancel()
+        val appContext = applicationContext
+        cacheCheck = settings.translationClient.submit({ TranslationCache.hasEntries(appContext) }) checked@{ result ->
+            cacheCheck = null
+            if (isDestroyed || isFinishing) return@checked
+            val available = result.getOrDefault(false)
+            if (hasCache != available) {
+                hasCache = available
+                list.refresh()
+            }
+        }
     }
 
     private fun engineStatus(provider: TranslationProvider<*>): String {
         val configured = settings.translationEngine(provider) != null
-        val selected = settings.translationProvider == provider
         return strings[when {
-            selected && !configured -> R.string.settings_default_missing
-            selected -> R.string.settings_default
             !configured -> R.string.settings_not_configured
             provider == AzureTranslatorEngine || provider == OpenAICompatibleEngine -> R.string.settings_configured
             else -> R.string.settings_no_key
@@ -128,14 +151,12 @@ internal class TranslationSettingsActivity(
     private fun engineStatusColor(provider: TranslationProvider<*>): Int {
         val configured = settings.translationEngine(provider) != null
         val selected = settings.translationProvider == provider
-        return when {
-            selected && !configured -> list.palette.danger
-            selected -> list.palette.accent
-            else -> list.palette.secondary
-        }
+        return if (selected && !configured) list.palette.danger else list.palette.secondary
     }
 
     override fun disposePage() {
+        cacheCheck?.cancel()
+        cacheCheck = null
         actions.cancel()
         picker?.dispose()
     }

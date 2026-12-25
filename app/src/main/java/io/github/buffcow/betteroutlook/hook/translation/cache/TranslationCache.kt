@@ -172,6 +172,13 @@ internal class TranslationCache(
             }
         }
 
+        /** Returns true when at least one cached translation file exists on disk. */
+        @Synchronized
+        fun hasEntries(context: Context): Boolean = runCatching {
+            val dir = directory(context)
+            dir.isDirectory && dir.listFiles()?.isNotEmpty() == true
+        }.getOrDefault(false)
+
         /** Removes only BetterOutlook translations. Report failures instead of claiming a partial clear succeeded. */
         @Synchronized
         fun clear(context: Context) {

@@ -33,12 +33,22 @@ internal class OpenAICompatibleEngine private constructor(
     @Volatile
     private var tryStreaming = streaming
 
+    @Volatile
+    var lastDurationMillis: Long? = null
+        private set
+
+    @Volatile
+    var streamingSupported: Boolean? = null
+        private set
+
     override fun cacheParameters(target: TranslationLanguage) = buildList {
         addAll(listOf(endpoint.toExternalForm(), model, instructions(target), encrypted))
         if (disableReasoning) add("reasoning_effort=none")
     }
 
-    override fun requestHeaders() = authorization(TranslationCredential.decrypt(encrypted, endpoint))
+    fun decryptKey(): String = TranslationCredential.decrypt(encrypted, endpoint)
+
+    override fun requestHeaders() = authorization(decryptKey())
 
     override fun translateBatch(
         task: TranslationClient.Task,
@@ -59,6 +69,7 @@ internal class OpenAICompatibleEngine private constructor(
         val started = SystemClock.elapsedRealtime()
         fun request(stream: Boolean): List<String> {
             if (stream) body.put("stream", true) else body.remove("stream")
+            val requestStarted = SystemClock.elapsedRealtime()
             val deadline = RequestDeadline(totalMillis = 120_000L, idleMillis = if (stream) 60_000L else null)
             val decoder = OpenAIChatResponse(offset, texts.size, preview, deadline)
             val values = task.request(
@@ -72,6 +83,8 @@ internal class OpenAICompatibleEngine private constructor(
                 deadline = deadline,
                 decode = decoder::decode,
             )
+            lastDurationMillis = SystemClock.elapsedRealtime() - requestStarted
+            if (stream) streamingSupported = decoder.streamed
             if (!decoder.streamed) tryStreaming = false
             val mode = if (decoder.streamed) "SSE" else "JSON"
             logDebug("AI translation batch ($mode) completed in ${SystemClock.elapsedRealtime() - started} ms")
@@ -85,6 +98,7 @@ internal class OpenAICompatibleEngine private constructor(
                 return request(true)
             } catch (_: OpenAIChatResponse.UnsupportedStream) {
                 // Some gateways report unsupported parameters in a successful HTTP envelope.
+                streamingSupported = false
             }
             tryStreaming = false
             task.ensureActive()
@@ -137,35 +151,28 @@ internal class OpenAICompatibleEngine private constructor(
             address: String,
             model: String,
             key: String,
-            saved: OpenAICompatibleEngine?,
             streaming: Boolean,
             disableReasoning: Boolean,
         ): OpenAICompatibleEngine {
-            val endpoint = validatedEndpoint(address, key, saved)
+            val endpoint = validatedEndpoint(address, key)
             if (model.isBlank() || model.any { it.isISOControl() }) {
                 throw TranslationFailure(R.string.translation_error_model)
             }
-            val encrypted = if (key.isEmpty()) {
-                requireNotNull(saved).encrypted
-            } else {
-                TranslationCredential.encrypt(key, endpoint)
-            }
+            val encrypted = TranslationCredential.encrypt(key, endpoint)
             return OpenAICompatibleEngine(address, model, encrypted, streaming, disableReasoning)
         }
 
-        // Discovery works before a model has been selected. Check the original chat URL
-        // before reusing a saved credential and derive the sibling URL from that exact path.
+        // Discovery works before a model has been selected. Validate the chat URL and key
+        // and derive the sibling /models URL from that exact path.
         fun models(
             task: TranslationClient.Task,
             address: String,
-            inputKey: String,
-            saved: OpenAICompatibleEngine?,
+            key: String,
         ): List<String> {
             task.ensureActive()
-            val chat = validatedEndpoint(address, inputKey, saved)
-            TranslationCredential.validateKey(inputKey)
+            val chat = validatedEndpoint(address, key)
+            TranslationCredential.validateKey(key)
             val url = URL(chat.toExternalForm().removeSuffix("/chat/completions") + "/models")
-            val key = inputKey.ifEmpty { TranslationCredential.decrypt(requireNotNull(saved).encrypted, chat) }
             val data = JSONObject(task.request(url, authorization(key), httpError = ::httpError)).getJSONArray("data")
             val ids = sortedSetOf<String>()
             for (index in 0 until data.length()) {
@@ -184,11 +191,9 @@ internal class OpenAICompatibleEngine private constructor(
             else -> TranslationFailure.http(code)
         }
 
-        private fun validatedEndpoint(address: String, key: String, saved: OpenAICompatibleEngine?): URL {
+        private fun validatedEndpoint(address: String, key: String): URL {
             val endpoint = endpointFor(address)
-            if (key.isEmpty() && endpoint.toExternalForm() != saved?.endpoint?.toExternalForm()) {
-                throw TranslationFailure(R.string.translation_error_key_for_url)
-            }
+            if (key.isEmpty()) throw TranslationFailure(R.string.translation_error_key_for_url)
             return endpoint
         }
 

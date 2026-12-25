@@ -138,13 +138,13 @@ internal class SettingsSwitch(
     }
 }
 
-/** Exposes a compound settings row to accessibility services with platform Switch semantics. */
-internal fun bindSwitchAccessibility(host: View, control: CompoundButton) {
+/** Exposes a compound settings row to accessibility services with platform checkable semantics. */
+internal fun bindCheckableAccessibility(host: View, control: CompoundButton, roleClassName: String) {
     host.accessibilityDelegate = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(view: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(view, info)
             info.apply {
-                className = Switch::class.java.name
+                className = roleClassName
                 isCheckable = true
                 if (Build.VERSION.SDK_INT >= 36) {
                     setChecked(
@@ -158,4 +158,9 @@ internal fun bindSwitchAccessibility(host: View, control: CompoundButton) {
             }
         }
     }
+}
+
+/** Exposes a compound settings row to accessibility services with platform Switch semantics. */
+internal fun bindSwitchAccessibility(host: View, control: CompoundButton) {
+    bindCheckableAccessibility(host, control, Switch::class.java.name)
 }

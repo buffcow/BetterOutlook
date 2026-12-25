@@ -25,6 +25,7 @@ import io.github.buffcow.betteroutlook.hook.translation.engine.AzureTranslatorEn
 import io.github.buffcow.betteroutlook.hook.translation.engine.OpenAICompatibleEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
+import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.dp
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
@@ -51,10 +52,12 @@ internal abstract class EngineForm<T : TranslationEngine>(
     private val controls = mutableListOf<View>()
     private val optionRows = mutableListOf<View>()
     private val defaults = mutableMapOf<SettingsSwitch, Boolean>()
-    private val keyHints = mutableMapOf<EditText, Pair<Int, Int>>()
+    private val keyFields = mutableListOf<EditText>()
+    private val keyLoads = mutableListOf<TranslationClient.Task>()
     private val draftFields = mutableMapOf<String, EditText>()
     private val draftOptions = mutableMapOf<String, SettingsSwitch>()
     private var hasOptions = false
+    private var populating = false
 
     // Read only the selected form on the UI thread. Keystore work stays on the worker.
     abstract fun snapshot(): () -> T
@@ -84,6 +87,7 @@ internal abstract class EngineForm<T : TranslationEngine>(
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                 override fun afterTextChanged(s: Editable?) {
+                    if (populating) return
                     onChange()
                     onEdited(input)
                 }
@@ -102,33 +106,48 @@ internal abstract class EngineForm<T : TranslationEngine>(
 
     fun onSaved() {
         saved = settings.translationEngine(provider)
-        keyHints.forEach { (input, hints) ->
-            input.apply {
-                hint = strings[hints.second]
-                setText("")
-            }
-        }
     }
 
     fun onCleared() {
+        keyLoads.forEach { it.cancel() }
+        keyLoads.clear()
         cancelPending()
         saved = null
         defaults.forEach { (input, value) -> input.isChecked = value }
         controls.filterIsInstance<EditText>().forEach { it.setText("") }
-        keyHints.forEach { (input, hints) -> input.hint = strings[hints.first] }
     }
 
     fun dispose() {
+        keyLoads.forEach { it.cancel() }
+        keyLoads.clear()
         cancelPending()
-        keyHints.keys.forEach { it.setText("") }
+        keyFields.forEach { it.setText("") }
     }
 
-    protected fun keyField(@StringRes label: Int, @StringRes hint: Int, @StringRes savedHint: Int) =
-        field(EditText(owner), label, if (canClear) savedHint else hint, InputType.TYPE_TEXT_VARIATION_PASSWORD)
+    protected fun keyField(@StringRes label: Int, @StringRes hint: Int, decrypt: (T) -> String) =
+        field(EditText(owner), label, hint, InputType.TYPE_TEXT_VARIATION_PASSWORD)
             .apply {
                 transformationMethod = PasswordTransformationMethod.getInstance()
-                keyHints[this] = hint to savedHint
+                keyFields.add(this)
+                loadSavedKey(this, decrypt)
             }
+
+    private fun loadSavedKey(input: EditText, decrypt: (T) -> String) {
+        val initial = saved ?: return
+        val task = settings.translationClient.submit({ decrypt(initial) }) loaded@{ result ->
+            if (owner.run { isDestroyed || isFinishing } || saved !== initial || input.text.isNotEmpty()) return@loaded
+            val value = result.getOrNull() ?: return@loaded
+            if (value.isNotEmpty()) {
+                populating = true
+                try {
+                    input.setText(value)
+                } finally {
+                    populating = false
+                }
+            }
+        }
+        keyLoads.add(task)
+    }
 
     protected fun option(@StringRes title: Int, savedValue: Boolean?, default: Boolean): SettingsSwitch {
         val toggle = SettingsSwitch(owner, palette).apply {

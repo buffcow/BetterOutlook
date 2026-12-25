@@ -9,6 +9,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.ViewOutlineProvider
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RadioButton
 import android.widget.TextView
 import androidx.annotation.StringRes
 import io.github.buffcow.betteroutlook.resource.ModuleResources
@@ -166,6 +167,45 @@ internal class SettingsList(
         hasContent = true
     }
 
+    private fun addCardDivider(card: LinearLayout, hasIcon: Boolean): View? =
+        if (card.childCount > 0) {
+            View(context).apply {
+                setBackgroundColor(palette.divider)
+                val height = maxOf(1, (resources.displayMetrics.density * 0.5f).roundToInt())
+                card.addView(this, LayoutParams(MATCH_PARENT, height).apply {
+                    marginStart = if (hasIcon) context.dp(56) else inset
+                    marginEnd = inset
+                })
+            }
+        } else {
+            null
+        }
+
+    private fun buildTextColumn(
+        @StringRes title: Int,
+        summary: (() -> String?)?,
+        summaryColor: (() -> Int)?,
+        color: Int,
+    ) = LinearLayout(context).apply {
+        orientation = VERTICAL
+        addView(label(strings[title], "Body1", 15.5f, color), MATCH_PARENT, WRAP_CONTENT)
+        if (summary != null) {
+            val detail = label("", "Body2", 13.5f, secondary).apply {
+                setLineSpacing(context.dp(2).toFloat(), 1f)
+                setPadding(0, context.dp(2), 0, 0)
+            }
+            addView(detail, MATCH_PARENT, WRAP_CONTENT)
+            bind {
+                val value = summary()
+                detail.apply {
+                    if (text != value) text = value
+                    summaryColor?.let { setTextColor(it()) }
+                    visibility = if (value.isNullOrBlank()) GONE else VISIBLE
+                }
+            }
+        }
+    }
+
     private fun row(
         iconName: String,
         @StringRes title: Int,
@@ -181,18 +221,7 @@ internal class SettingsList(
             if (color != primary) imageTintList = ColorStateList.valueOf(color)
         }
         val hasIcon = iconView.drawable != null
-        val divider = if (card.childCount > 0) {
-            View(context).apply {
-                setBackgroundColor(palette.divider)
-                val height = maxOf(1, (resources.displayMetrics.density * 0.5f).roundToInt())
-                card.addView(this, LayoutParams(MATCH_PARENT, height).apply {
-                    marginStart = if (hasIcon) context.dp(56) else inset
-                    marginEnd = inset
-                })
-            }
-        } else {
-            null
-        }
+        val divider = addCardDivider(card, hasIcon)
         val line = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = context.dp(56)
@@ -202,28 +231,13 @@ internal class SettingsList(
             isScreenReaderFocusable = true
             setOnClickListener { click(it) }
             if (hasIcon) addView(iconView, context.dp(24), context.dp(24))
-            addView(LinearLayout(context).apply {
-                orientation = VERTICAL
-                addView(label(strings[title], "Body1", 15.5f, color), MATCH_PARENT, WRAP_CONTENT)
-                if (summary != null) {
-                    val detail = label("", "Body2", 13.5f, secondary).apply {
-                        setLineSpacing(context.dp(2).toFloat(), 1f)
-                        setPadding(0, context.dp(2), 0, 0)
-                    }
-                    addView(detail, MATCH_PARENT, WRAP_CONTENT)
-                    bind {
-                        val value = summary()
-                        detail.apply {
-                            if (text != value) text = value
-                            summaryColor?.let { setTextColor(it()) }
-                            visibility = if (value.isNullOrBlank()) GONE else VISIBLE
-                        }
-                    }
-                }
-            }, LayoutParams(0, WRAP_CONTENT, 1f).apply {
-                if (hasIcon) marginStart = inset
-                if (trailing != null) marginEnd = inset
-            })
+            addView(
+                buildTextColumn(title, summary, summaryColor, color),
+                LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                    if (hasIcon) marginStart = inset
+                    if (trailing != null) marginEnd = inset
+                },
+            )
             if (trailing != null) addView(trailing)
         }
         card.addView(line, MATCH_PARENT, WRAP_CONTENT)
@@ -248,6 +262,98 @@ internal class SettingsList(
             layoutParams = LayoutParams(context.dp(20), context.dp(20))
         }
         row(iconName, title, summary, summaryColor, chevron, click = open)
+    }
+
+    fun dropdown(
+        iconName: String,
+        @StringRes title: Int,
+        summary: (() -> String?)? = null,
+        summaryColor: (() -> Int)? = null,
+        open: (View) -> Unit,
+    ) {
+        val chevron = icon("chevron_down", 20).apply {
+            if (drawable == null) setImageDrawable(palette.chevronDownDrawable(context))
+            layoutParams = LayoutParams(context.dp(20), context.dp(20))
+        }
+        row(iconName, title, summary, summaryColor, chevron, click = open)
+    }
+
+    fun radioNavigate(
+        iconName: String,
+        @StringRes title: Int,
+        summary: (() -> String?)? = null,
+        summaryColor: (() -> Int)? = null,
+        selected: () -> Boolean,
+        canSelect: () -> Boolean = { true },
+        onSelect: () -> Unit,
+        open: (View) -> Unit,
+    ) {
+        val card = ensureCard()
+        val iconView = icon(iconName)
+        val hasIcon = iconView.drawable != null
+        val divider = addCardDivider(card, hasIcon)
+        val rtl = resources.configuration.layoutDirection == LAYOUT_DIRECTION_RTL
+        val arrow = if (rtl) "left" else "right"
+        val chevron = icon("chevron_$arrow", 20).apply {
+            if (drawable == null) setImageDrawable(palette.chevronDrawable(context, rtl))
+        }
+        val radio = SettingsRadio(context, palette).apply {
+            isFocusable = false
+            isClickable = false
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val navZone = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(56)
+            setPaddingRelative(inset, context.dp(12), context.dp(12), context.dp(12))
+            background = palette.rowRipple()
+            isFocusable = true
+            isScreenReaderFocusable = true
+            setOnClickListener { open(it) }
+            if (hasIcon) addView(iconView, context.dp(24), context.dp(24))
+            addView(
+                buildTextColumn(title, summary, summaryColor, primary),
+                LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                    if (hasIcon) marginStart = inset
+                    marginEnd = context.dp(8)
+                },
+            )
+            addView(chevron, context.dp(20), context.dp(20))
+        }
+        val radioZone = LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            minimumHeight = context.dp(56)
+            background = palette.rowRipple()
+            isFocusable = true
+            isScreenReaderFocusable = true
+            contentDescription = strings[title]
+            setOnClickListener {
+                if (canSelect() && !selected()) {
+                    onSelect()
+                    refresh()
+                }
+            }
+            addView(radio)
+        }
+        bindCheckableAccessibility(radioZone, radio, RadioButton::class.java.name)
+        val line = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
+            addView(navZone, LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(View(context).apply {
+                setBackgroundColor(palette.divider)
+            }, LayoutParams(maxOf(1, (resources.displayMetrics.density * 0.5f).roundToInt()), context.dp(28)))
+            addView(radioZone, LayoutParams(context.dp(56), MATCH_PARENT))
+        }
+        card.addView(line, MATCH_PARENT, WRAP_CONTENT)
+        currentGroup?.add(line to divider)
+        bind {
+            radio.isChecked = selected()
+            radioZone.apply {
+                isEnabled = canSelect()
+                alpha = if (isEnabled) 1f else 0.45f
+            }
+        }
     }
 
     fun action(

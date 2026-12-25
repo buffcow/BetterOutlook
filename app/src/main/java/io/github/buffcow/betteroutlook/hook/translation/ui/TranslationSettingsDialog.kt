@@ -260,7 +260,7 @@ internal class TranslationSettingsDialog(
 
     private fun submit(testOnly: Boolean) {
         cacheStatus.visibility = View.GONE
-        actions.submit(selectedProvider, selectedForm, testOnly, status, ::updateForm)
+        actions.submit(selectedProvider, selectedForm, testOnly, status, ::updateForm, selectAsDefault = true)
     }
 
     private fun setBusy(busy: Boolean) {

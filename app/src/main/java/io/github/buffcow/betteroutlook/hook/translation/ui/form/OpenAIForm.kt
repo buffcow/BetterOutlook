@@ -35,9 +35,7 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         EditText(owner), R.string.translation_api_url, R.string.translation_api_url_example,
         InputType.TYPE_TEXT_VARIATION_URI, draftName = "address",
     ).apply { setText(saved?.address.orEmpty()) }
-    private val key = keyField(
-        R.string.translation_api_key, R.string.translation_api_key_hint, R.string.translation_api_key_saved,
-    )
+    private val key = keyField(R.string.translation_api_key, R.string.translation_api_key_hint) { it.decryptKey() }
     private val dropdown = ImageButton(owner, null, android.R.attr.borderlessButtonStyle).apply {
         contentDescription = strings[R.string.translation_choose_model]
         val icon = owner.outlookResourceId("ic_fluent_chevron_down_20_regular", "drawable")
@@ -80,10 +78,9 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         val url = address.inputValue()
         val id = model.inputValue()
         val secret = key.inputValue()
-        val previous = saved
         val stream = streaming.isChecked
         val noReasoning = disableReasoning.isChecked
-        return { OpenAICompatibleEngine.fromInput(url, id, secret, previous, stream, noReasoning) }
+        return { OpenAICompatibleEngine.fromInput(url, id, secret, stream, noReasoning) }
     }
 
     override fun onEdited(input: EditText) {
@@ -110,14 +107,13 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         }
         val url = address.inputValue()
         val secret = key.inputValue()
-        val previous = saved
-        if (url.isEmpty() || (secret.isEmpty() && previous == null)) {
+        if (url.isEmpty() || secret.isEmpty()) {
             modelStatus.info(strings[R.string.translation_models_credentials])
             return
         }
         modelStatus.info(strings[R.string.translation_models_loading])
         val initial = model.text.toString()
-        discovery = client.submit({ OpenAICompatibleEngine.models(this, url, secret, previous) }) loaded@{ result ->
+        discovery = client.submit({ OpenAICompatibleEngine.models(this, url, secret) }) loaded@{ result ->
             discovery = null
             if (!view.isShown || owner.run { isDestroyed || isFinishing }) return@loaded
             choices = result.getOrDefault(emptyList())

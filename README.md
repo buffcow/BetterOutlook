@@ -16,9 +16,9 @@ original APK untouched.
 | **Junk Email unread count**    | Shows only unread messages in the Junk Email badge in the folder list and Favorites. Hides the badge at zero.          |        101         |
 | **Prefer Mark as Read**        | Shows **Mark as Read** when you select both read and unread messages in a mail list or search results.                 |        101         |
 | **Fix message scrolling**      | Lets the header and translation bar scroll out of view and restores momentum when swiping through long messages.       |        101         |
-| **Message translation**        | Translate messages with Microsoft Translator, Microsoft Azure or a custom AI provider. Switch engines in a message.    |        101         |
+| **Message translation**        | Translate messages with Microsoft Translator, Microsoft Azure or AI Translator. Switch engines in a message.           |        101         |
 | **Long and formatted mail**    | Translate in batches, preview completed paragraphs and retry missing text while keeping links and table cells intact.  |        101         |
-| **Custom AI streaming**        | Preview whole paragraphs as they arrive. Up to two AI batches can run at once, including with JSON-only services.      |        101         |
+| **AI Translator streaming**    | Preview whole paragraphs as they arrive. Up to two AI batches can run at once, including with JSON-only services.      |        101         |
 | **Target language**            | Follow Outlook’s language, choose a fixed language for all accounts or change it for one message.                      |        101         |
 | **Detect message language**    | Use Android’s text classifier to identify the language of a message from a sample of its body.                         |        101         |
 | **Hide the translation bar**   | Hide the bar when the message language matches the target. Simplified and Traditional Chinese count as different.      |        101         |
@@ -34,84 +34,31 @@ downloaded. In the unified inbox, it applies to all accounts. Outlook can’t un
 
 ### Message translation
 
-Microsoft Translator is the default engine. To change it, open **Settings → More → BetterOutlook → Message translation**.
+Microsoft Translator is the default engine. Configure translation under **Settings → More → BetterOutlook → Message translation**:
 
-- **Microsoft Translator** uses Microsoft Edge’s translation service without an API key.
-  The [unofficial interface](https://github.com/c1375rick/BabelTower/blob/main/docs/architecture.md)
-  may throttle requests or stop working. A failed request never switches providers automatically.
-- **Microsoft Azure** uses the public Azure Translator endpoint. Enter your
-  [subscription key](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/reference/authentication).
-  Leave the region blank for a global resource. For regional or multi-service resources, enter the region code, such as
-  `eastasia`.
-- **Custom AI** uses an OpenAI-compatible API. Enter an HTTPS base URL such as `https://api.openai.com/v1` or the full
-  `/chat/completions` URL and an API key. Tap **Model** to fetch the provider’s `/models` list or type a model ID directly.
-  The model must be able to return translations as a JSON object.
+- **Microsoft Translator** uses Microsoft
+  Edge’s [unofficial interface](https://github.com/c1375rick/BabelTower/blob/main/docs/architecture.md) without an API key; it may
+  be rate limited or become unavailable.
+- **Microsoft Azure** uses the public Azure Translator endpoint with
+  your [subscription key](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/reference/authentication).
+  Leave the region blank for global resources, or enter a region code such as `eastasia`.
+- **AI Translator** works with OpenAI-compatible HTTPS APIs. Enter a base URL (or full `/chat/completions` URL), an API key, and a
+  model ID (or pick from `/models`). Streaming with JSON fallback is enabled by default; **Disable reasoning**
+  (`reasoning_effort=none`) is optional and off by default.
 
-**Stream translations when supported** is on by default for Custom AI. BetterOutlook reads Chat Completions
-streams and previews complete paragraphs. A regular JSON reply is used directly. BetterOutlook retries once without
-the streaming option only when the service explicitly rejects streaming. Turn this option off for gateways that return
-incompatible streams. Failed batches lose their previews immediately, even before a retry with smaller batches.
-Only validated results enter the cache.
+Tap a translator under **Default translator** to edit, test, save, or clear its configuration. Connection tests for AI Translator
+report latency and whether streaming is supported. Use the radio button on the right to choose the default engine (unconfigured
+engines are disabled); saving an editor does not change the default. Keys are protected by Android Keystore and filled back into
+the password field when editing.
 
-Each AI translation request has a 120-second limit. A stream also times out after 60 seconds without nonblank
-assistant content. Keepalives and reasoning do not reset this timer.
+**Target language** defaults to **Auto** (following Outlook, then the system locale, then English) and can be fixed globally or
+overridden for a single message above the body. Use **…** on the translation bar to switch between **Translation only** and
+**Bilingual** or pick another engine. Enabling both **Detect message language** and **Hide the bar for matching languages** hides
+the bar when the body matches your target; expand sender and recipient details to show it temporarily.
 
-Custom AI shares two request slots across open messages. The first batch is shortened when that does not add
-requests. After a rate limit, remaining batches in that job run one at a time. **Disable reasoning** is off by
-default. Enable it only for models that accept `reasoning_effort=none`. Test the configuration and tap **Save**
-to keep changes to either AI option.
-
-**Target language** starts on **Auto**, which shows the language it will use in parentheses. It follows Outlook’s
-language preferences, then the system’s, falling back to English if none are supported. To keep a fixed language,
-select its native name from the list. The target language and general translation switches take effect immediately for all
-accounts.
-Open a translator under **Translators** to edit its settings. **Test connection** translates a sample using the selected
-language and current fields. Tap **Save** in the top bar to save this configuration and make the translator the default.
-Going back discards unsaved edits. If Android recreates the page, re-enter any key you had typed but had not saved.
-Switching to Microsoft Translator preserves both saved keys. Android Keystore protects
-the keys for custom AI and Azure. Leave the key blank to reuse it for the same engine and endpoint. Disabling translation
-keeps your settings. **Clear engine** removes only the selected AI or Azure configuration.
-
-To hide the translation bar for messages in your target language, turn on **Detect message language**, then **Hide the bar for
-matching languages**. Both switches are off by default. BetterOutlook checks
-the message only when both are on. Detection depends on Android’s text classifier and does not contact your
-translation provider. If detection fails, times out or gives an uncertain result, the bar stays visible.
-This includes cases where Android cannot distinguish Simplified from Traditional Chinese.
-
-If the bar is hidden, expand sender and recipient details to show it temporarily. Collapsing the details hides it
-again. During translation or while viewing a translation, the bar stays available until you cancel or show the
-original. Toggling details neither starts a translation nor restarts language detection. The current reading session
-reuses the detection result without storing the text sample. Reopening the message starts a fresh check.
-
-Tap the language name or its arrow above a message to change the target for that message only. Tap **Translate**
-to start. You can cancel or retry a request. Use **…** to switch between **Translation only** and **Bilingual**
-or pick another engine. Changing the language or engine restores the original and waits for another tap on **Translate**. Tap
-**Show original** to remove the translation.
-
-The bar shows batch progress for long messages. Completed paragraphs appear as they become available. If a request
-fails or the body changes, tap **Retry** to translate missing text, or use **… → Show original** to remove a partial
-translation. Retry keeps completed fragments in the open message even when disk caching is off. Switching the target
-or engine discards that work. Newly revealed text is never submitted automatically.
-
-The limit is 100,000 UTF-16 code units across 2,048 translatable text nodes. Long nodes are split and reassembled.
-Inline formatting and links share paragraph context where possible. If the provider changes the boundary markers,
-BetterOutlook translates those fragments separately. Visible quotes, plain preformatted text and button labels can
-be included. Hidden text and marked code blocks are skipped.
-
-**Cache translations** is on by default. After showing the original or reopening a message, tap **Translate** again.
-Identical paragraphs can be reused across messages in the same account with the same target language and engine
-configuration. **Test connection** always contacts the provider.
-
-BetterOutlook encrypts translations in Outlook’s private cache. Entries expire after 7 days. The cache holds up to
-200 files or 10 MiB, whichever limit comes first. Android may remove them sooner. Turn off **Cache translations**
-to stop reading and writing entries immediately. **Clear translation cache** removes cached translations
-for all accounts without changing engine settings.
-
-Only translate mail you can share with your provider. A new translation sends body text, which may include quotes or
-signatures. The module skips attachments, truncated messages, interactive cards and messages Outlook prevents you from copying.
-Long messages may use multiple requests. Transient errors can trigger one automatic retry per batch. Oversized requests
-or truncated model responses can trigger smaller batches. Custom AI and Azure may charge for tests, retries and translations.
-Cancelling cannot recall text already sent.
+**Cache translations** is on by default and stores encrypted paragraph translations locally for up to 7 days. **Clear translation
+cache** removes cached entries for all accounts and is disabled when the cache is empty. Only translate mail you can share with
+your provider; Azure and AI services may charge for tests and translations.
 
 ## Compatibility
 

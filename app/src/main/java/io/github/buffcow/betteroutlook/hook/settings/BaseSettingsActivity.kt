@@ -198,6 +198,7 @@ internal abstract class BaseSettingsActivity(
 
     protected abstract fun buildPage(state: Bundle?)
     protected open fun feedbackView(): View? = null
+    protected open fun onPageResume() = Unit
     protected open fun savePage(state: Bundle) = Unit
     protected open fun disposePage() = Unit
 
@@ -211,7 +212,10 @@ internal abstract class BaseSettingsActivity(
 
     final override fun onResume() {
         super.onResume()
-        if (ready) list.refresh()
+        if (ready) {
+            onPageResume()
+            list.refresh()
+        }
     }
 
     final override fun onWindowFocusChanged(hasFocus: Boolean) {

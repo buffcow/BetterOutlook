@@ -11,8 +11,8 @@ import io.github.buffcow.betteroutlook.hook.translation.ui.form.EngineForm
 import io.github.buffcow.betteroutlook.resource.dp
 
 /**
- * Edits one translator in a secure window. Testing uses a temporary engine. Saving is the
- * only action that selects this provider as the default for future translations.
+ * Edits one translator in a secure window. Testing uses a temporary engine, and saving updates
+ * only this provider's configuration without changing the selected default engine.
  *
  * @author qingyu
  * Email: 42611305+buffcow@users.noreply.github.com
@@ -45,7 +45,7 @@ internal class EngineSettingsActivity(
     override fun buildPage(state: Bundle?) {
         val fields = EngineForm.createAll(this, settings, strings, only = provider)[provider]
         form = fields
-        val save = toolbarAction(R.string.translation_save) { submit(testOnly = false) }
+        val save = fields?.let { toolbarAction(R.string.translation_save) { submit(testOnly = false) } }
         with(list) {
             if (fields != null) {
                 state?.getBundle(DRAFT)?.let(fields::restoreDraft)
@@ -55,7 +55,6 @@ internal class EngineSettingsActivity(
             val notice = strings[provider.notice]
             val info = if (fields == null) notice else strings.getString(R.string.translation_notice, notice)
             note(info)
-            note(strings[R.string.settings_save_default], emphasize = true)
             endCard()
             val test = action("arrow_sync", R.string.translation_test) { submit(testOnly = true) }
             val clear = fields?.let {

@@ -182,6 +182,15 @@ internal class SettingsPalette(context: Context) {
         path.lineTo(startX, top + height * 0.78f)
     }
 
+    fun chevronDownDrawable(context: Context): Drawable = StrokeIconDrawable(
+        color = secondary,
+        strokeWidth = (context.resources.displayMetrics.density * 1.75f).coerceAtLeast(1f),
+    ) { path, left, top, width, height ->
+        path.moveTo(left + width * 0.22f, top + height * 0.35f)
+        path.lineTo(left + width * 0.50f, top + height * 0.65f)
+        path.lineTo(left + width * 0.78f, top + height * 0.35f)
+    }
+
     private fun pickOnColor(background: Int): Int {
         val darkText = 0xff141414.toInt()
         return if (contrastRatio(Color.WHITE, background) >= contrastRatio(darkText, background)) {

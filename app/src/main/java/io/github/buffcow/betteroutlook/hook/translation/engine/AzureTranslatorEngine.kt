@@ -22,8 +22,10 @@ internal class AzureTranslatorEngine private constructor(
 ) : MicrosoftTranslationEngine(Companion, Companion::endpoint, maxSegments = 512, maxCharacters = 40_000) {
     override fun cacheParameters(target: TranslationLanguage) = super.cacheParameters(target) + listOf(region, encrypted)
 
+    fun decryptKey(): String = TranslationCredential.decrypt(encrypted, credentialEndpoint)
+
     override fun requestHeaders() = buildMap {
-        put("Ocp-Apim-Subscription-Key", TranslationCredential.decrypt(encrypted, credentialEndpoint))
+        put("Ocp-Apim-Subscription-Key", decryptKey())
         if (region.isNotEmpty()) put("Ocp-Apim-Subscription-Region", region)
     }
 
@@ -61,16 +63,13 @@ internal class AzureTranslatorEngine private constructor(
             editor.remove(KEY).remove(REGION)
         }
 
-        fun fromInput(region: String, key: String, saved: AzureTranslatorEngine?): AzureTranslatorEngine {
+        fun fromInput(region: String, key: String): AzureTranslatorEngine {
             val location = region.lowercase().let { if (it == "global") "" else it }
             if (!location.matches(Regex("[a-z0-9-]{0,64}"))) {
                 throw TranslationFailure(R.string.translation_error_region)
             }
-            val encrypted = if (key.isEmpty()) {
-                saved?.encrypted ?: throw TranslationFailure(R.string.translation_error_azure_key)
-            } else {
-                TranslationCredential.encrypt(key, credentialEndpoint)
-            }
+            if (key.isEmpty()) throw TranslationFailure(R.string.translation_error_azure_key)
+            val encrypted = TranslationCredential.encrypt(key, credentialEndpoint)
             return AzureTranslatorEngine(location, encrypted)
         }
     }

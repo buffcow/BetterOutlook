@@ -57,7 +57,12 @@ internal class LanguagePicker(
         contentDescription = strings.getString(R.string.translation_target_description, text)
     }
 
-    fun show(selected: TranslationLanguage?, anchor: View = button, select: (TranslationLanguage?) -> Unit) {
+    fun show(
+        selected: TranslationLanguage?,
+        anchor: View = button,
+        dropDownGravity: Int = Gravity.START,
+        select: (TranslationLanguage?) -> Unit,
+    ) {
         popup?.dismiss()
         val context = anchor.context
         val palette = SettingsPalette(context)
@@ -112,7 +117,7 @@ internal class LanguagePicker(
             anchorView = anchor
             isModal = true
             inputMethodMode = ListPopupWindow.INPUT_METHOD_NOT_NEEDED
-            setDropDownGravity(Gravity.START)
+            setDropDownGravity(dropDownGravity)
             setBackgroundDrawable(palette.popupBackground(context))
             setListSelector(palette.rowRipple())
             setContentWidth(popupWidth)

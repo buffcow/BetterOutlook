@@ -67,7 +67,9 @@ internal class FeatureSettings(loader: ClassLoader) {
 
     val translationClient = TranslationClient()
 
-    val translationProvider get() = TranslationProvider.selected(store?.getString(TRANSLATION_ENGINE, null))
+    var translationProvider: TranslationProvider<*>
+        get() = TranslationProvider.selected(store?.getString(TRANSLATION_ENGINE, null))
+        set(value) = checkNotNull(store).edit().putString(TRANSLATION_ENGINE, value.id).apply()
 
     enum class TranslationChange { REBIND, DISPLAY_MODE, BAR_TIMING }
 
@@ -105,9 +107,9 @@ internal class FeatureSettings(loader: ClassLoader) {
     fun <T : TranslationEngine> translationEngine(provider: TranslationProvider<T>): T? =
         store?.let(provider::load)
 
-    fun saveTranslationEngine(engine: TranslationEngine) {
+    fun saveTranslationEngine(engine: TranslationEngine, selectAsDefault: Boolean = false) {
         with(checkNotNull(store).edit()) {
-            putString(TRANSLATION_ENGINE, engine.provider.id)
+            if (selectAsDefault) putString(TRANSLATION_ENGINE, engine.provider.id)
             engine.writeTo(this)
             apply()
         }

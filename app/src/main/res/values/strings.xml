@@ -9,15 +9,12 @@
     <string name="settings_inbox">Inbox</string>
     <string name="settings_reading">Reading mail</string>
     <string name="settings_off">Off</string>
-    <string name="settings_engines">Translators</string>
+    <string name="settings_engines">Default translator</string>
     <string name="settings_display">Language detection and display</string>
     <string name="settings_storage">Storage</string>
-    <string name="settings_default">Default</string>
-    <string name="settings_default_missing">Default · Not set up</string>
     <string name="settings_not_configured">Not set up</string>
     <string name="settings_configured">Configured</string>
     <string name="settings_no_key">No key required</string>
-    <string name="settings_save_default">Tap Save to use this translator by default for all accounts.</string>
     <string name="settings_confirm_clear">Remove the saved key and settings for %1$s from this device? This affects all accounts.</string>
     <string name="settings_block_ads">Block inbox ads</string>
     <string name="settings_mark_all_read">Mark all as read</string>
@@ -36,7 +33,7 @@
     <string name="translation_target_description">Target language, %1$s</string>
     <string name="translation_engine_edge">Microsoft Translator</string>
     <string name="translation_engine_microsoft">Microsoft Azure</string>
-    <string name="translation_engine_ai">Custom AI</string>
+    <string name="translation_engine_ai">AI Translator</string>
     <string name="translation_default_bilingual">Show both languages by default</string>
     <string name="translation_detect_language">Detect message language</string>
     <string name="translation_detect_language_summary">Uses Android’s text classifier on a sample of the message. Support and accuracy vary by device.</string>
@@ -54,7 +51,6 @@
     <string name="translation_api_url_example" translatable="false">https://api.openai.com/v1</string>
     <string name="translation_api_key" translatable="false">API Key</string>
     <string name="translation_api_key_hint">Enter API key</string>
-    <string name="translation_api_key_saved">Leave blank to keep the key for this URL</string>
     <string name="translation_choose_model">Choose a model</string>
     <string name="translation_model">Model</string>
     <string name="translation_model_hint">Choose or type a model ID</string>
@@ -62,7 +58,6 @@
     <string name="translation_ai_disable_reasoning">Disable reasoning (requires reasoning_effort=none support)</string>
     <string name="translation_azure_key">Azure Translator key</string>
     <string name="translation_azure_key_hint">Enter subscription key</string>
-    <string name="translation_azure_key_saved">Leave blank to keep the saved key</string>
     <string name="translation_azure_region">Azure region</string>
     <string name="translation_azure_region_hint">e.g. eastasia, blank for global</string>
     <string name="translation_test">Test connection</string>
@@ -79,6 +74,10 @@
     <string name="translation_testing">Testing connection…</string>
     <string name="translation_saving">Saving…</string>
     <string name="translation_test_success">Connected. Translation response verified.</string>
+    <string name="translation_test_ai_success">Connected. Translation response verified (%1$s · %2$s).</string>
+    <string name="translation_stream_supported">Streaming supported</string>
+    <string name="translation_stream_unsupported">Streaming unsupported</string>
+    <string name="translation_stream_disabled">Streaming off</string>
     <string name="translation_save_success">Engine settings saved.</string>
     <string name="translation_clear_success">Engine settings cleared.</string>
 
