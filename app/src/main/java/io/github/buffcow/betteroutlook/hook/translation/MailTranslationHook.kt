@@ -12,6 +12,7 @@ import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.HookInstaller
 import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
+import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings.TranslationChange
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
 import io.github.buffcow.betteroutlook.hook.translation.language.SystemLanguageDetector
@@ -137,9 +138,18 @@ internal class MailTranslationHook(
     }
 
     @Synchronized
-    fun onSettingChanged() {
-        // Cancel the old provider's requests before rebinding open messages.
-        sessions.keys.toList().forEach(::remove)
+    fun onSettingChanged(change: TranslationChange) {
+        if (stopped) return
+        when (change) {
+            TranslationChange.DISPLAY_MODE -> {
+                val showBoth = settings.bilingual
+                sessions.values.toList().forEach { it.updateMode(showBoth) }
+                return
+            }
+            // Cancel the old provider's requests before rebinding open messages.
+            TranslationChange.REBIND -> sessions.keys.toList().forEach(::remove)
+            TranslationChange.BAR_TIMING -> Unit
+        }
         attached.keys.toList().forEach(::schedule)
     }
 
@@ -204,6 +214,7 @@ internal class MailTranslationHook(
         private var detection: TranslationClient.Task? = null
         private var target = settings.translationTarget ?: TranslationLanguage.automatic(body.context)
         private var bilingual = settings.bilingual
+        private var pendingMode: Boolean? = null
 
         // Keep only the current result so changing the layout never submits mail again.
         private var translations: List<String>? = null
@@ -373,14 +384,19 @@ internal class MailTranslationHook(
                         resetTranslation()
                     }
                 },
-                selectMode = { showBoth ->
-                    changeOption {
-                        if (showBoth == bilingual) return@changeOption
-                        bilingual = showBoth
-                        if (translations == null) updateBar() else display(translations)
-                    }
-                },
+                selectMode = { showBoth -> changeOption { updateMode(showBoth) } },
             )
+        }
+
+        fun updateMode(showBoth: Boolean) {
+            // Finish any in-flight WebView update before applying the latest layout preference.
+            if (busy) {
+                pendingMode = showBoth
+                return
+            }
+            if (showBoth == bilingual) return
+            bilingual = showBoth
+            translations?.let { texts -> runAction { display(texts) } }
         }
 
         private fun changeOption(change: () -> Unit) {
@@ -476,6 +492,12 @@ internal class MailTranslationHook(
                     runCatching {
                         if (current()) {
                             done(result)
+                            if (!busy && sessions[view] === this) {
+                                pendingMode?.let {
+                                    pendingMode = null
+                                    updateMode(it)
+                                }
+                            }
                             if (pendingLayout && sessions[view] === this && !busy) {
                                 pendingLayout = false
                                 onRenderPass()

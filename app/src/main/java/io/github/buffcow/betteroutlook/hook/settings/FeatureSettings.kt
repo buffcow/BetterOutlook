@@ -69,38 +69,46 @@ internal class FeatureSettings(loader: ClassLoader) {
 
     val translationProvider get() = TranslationProvider.selected(store?.getString(TRANSLATION_ENGINE, null))
 
+    enum class TranslationChange { REBIND, DISPLAY_MODE, BAR_TIMING }
+
     // An absent preference follows the host locale, even after the user changes Outlook's language.
-    val translationTarget get() = TranslationLanguage.fromTag(store?.getString(TRANSLATION_TARGET, null))
-    val detectMessageLanguage get() = store?.getBoolean(DETECT_MESSAGE_LANGUAGE, false) ?: false
-    val hideSameLanguageBar get() = store?.getBoolean(HIDE_SAME_LANGUAGE_BAR, false) ?: false
-    val bilingual get() = store?.getBoolean(BILINGUAL, false) ?: false
-    val showTranslationBarEarly get() = store?.getBoolean(SHOW_TRANSLATION_BAR_EARLY, false) ?: false
-    val cacheTranslations get() = store?.getBoolean(CACHE_TRANSLATIONS, true) ?: true
+    var translationTarget: TranslationLanguage?
+        get() = TranslationLanguage.fromTag(store?.getString(TRANSLATION_TARGET, null))
+        set(value) = checkNotNull(store).edit().putString(TRANSLATION_TARGET, value?.tag).apply()
+
+    var detectMessageLanguage: Boolean
+        get() = store?.getBoolean(DETECT_MESSAGE_LANGUAGE, false) ?: false
+        set(value) = putBoolean(DETECT_MESSAGE_LANGUAGE, value)
+
+    var hideSameLanguageBar: Boolean
+        get() = store?.getBoolean(HIDE_SAME_LANGUAGE_BAR, false) ?: false
+        set(value) = putBoolean(HIDE_SAME_LANGUAGE_BAR, value)
+
+    var bilingual: Boolean
+        get() = store?.getBoolean(BILINGUAL, false) ?: false
+        set(value) = putBoolean(BILINGUAL, value)
+
+    var showTranslationBarEarly: Boolean
+        get() = store?.getBoolean(SHOW_TRANSLATION_BAR_EARLY, false) ?: false
+        set(value) = putBoolean(SHOW_TRANSLATION_BAR_EARLY, value)
+
+    var cacheTranslations: Boolean
+        get() = store?.getBoolean(CACHE_TRANSLATIONS, true) ?: true
+        set(value) = putBoolean(CACHE_TRANSLATIONS, value)
+
+    private fun putBoolean(key: String, value: Boolean) {
+        checkNotNull(store).edit().putBoolean(key, value).apply()
+    }
 
     fun translationEngine() = translationEngine(translationProvider)
 
     fun <T : TranslationEngine> translationEngine(provider: TranslationProvider<T>): T? =
         store?.let(provider::load)
 
-    fun saveTranslation(
-        engine: TranslationEngine,
-        target: TranslationLanguage?,
-        detectMessageLanguage: Boolean,
-        hideSameLanguageBar: Boolean,
-        bilingual: Boolean,
-        showBarEarly: Boolean,
-        cacheTranslations: Boolean,
-    ) {
+    fun saveTranslationEngine(engine: TranslationEngine) {
         with(checkNotNull(store).edit()) {
             putString(TRANSLATION_ENGINE, engine.provider.id)
-            putString(TRANSLATION_TARGET, target?.tag)
             engine.writeTo(this)
-            putBoolean(DETECT_MESSAGE_LANGUAGE, detectMessageLanguage)
-            putBoolean(HIDE_SAME_LANGUAGE_BAR, hideSameLanguageBar)
-            putBoolean(BILINGUAL, bilingual)
-            putBoolean(SHOW_TRANSLATION_BAR_EARLY, showBarEarly)
-            putBoolean(CACHE_TRANSLATIONS, cacheTranslations)
-            putBoolean(TRANSLATION_PREVIEW, true)
             apply()
         }
     }
@@ -115,7 +123,7 @@ internal class FeatureSettings(loader: ClassLoader) {
 
     var translationEnabled: Boolean
         get() = store?.getBoolean(TRANSLATION_PREVIEW, true) ?: true
-        set(value) = checkNotNull(store).edit().putBoolean(TRANSLATION_PREVIEW, value).apply()
+        set(value) = putBoolean(TRANSLATION_PREVIEW, value)
 
     private companion object {
         const val DETECT_MESSAGE_LANGUAGE = "detect_message_language"

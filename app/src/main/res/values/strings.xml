@@ -15,7 +15,7 @@
     <string name="settings_translation">Message translation</string>
 
     <string name="translation_enable">Enable translation</string>
-    <string name="translation_default_engine">Default translator</string>
+    <string name="translation_default_engine">Default translator (tap Save to apply changes)</string>
     <string name="translation_target">Target language</string>
     <string name="translation_target_auto">Auto (%1$s)</string>
     <string name="translation_target_description">Target language, %1$s</string>
@@ -62,6 +62,8 @@
     <string name="translation_testing">Testing connection…</string>
     <string name="translation_saving">Saving…</string>
     <string name="translation_test_success">Connected. Translation response verified.</string>
+    <string name="translation_save_success">Engine settings saved.</string>
+    <string name="translation_clear_success">Engine settings cleared.</string>
 
     <string name="translation_options">Translation options</string>
     <string name="translation_show_original">Show original</string>

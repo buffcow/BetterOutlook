@@ -27,7 +27,7 @@ internal class NativeSettingsDialog(
     private val settings: FeatureSettings,
     private val refreshToolbar: () -> Unit,
     private val refreshFolders: () -> Unit,
-    private val refreshTranslation: () -> Unit,
+    private val refreshTranslation: (FeatureSettings.TranslationChange) -> Unit,
 ) {
     private val alert = loader.loadClass("com.microsoft.office.outlook.uicomposekit.ui.dialogs.OutlookAlertDialogKt")
         .findMethod("OutlookAlertDialog", 10)

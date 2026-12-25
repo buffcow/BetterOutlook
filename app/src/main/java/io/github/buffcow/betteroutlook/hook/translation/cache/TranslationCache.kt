@@ -15,6 +15,7 @@ import org.json.JSONArray
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Reuses complete translations for one message and engine across reading sessions.
@@ -32,7 +33,7 @@ internal class TranslationCache(
     private val target: TranslationLanguage,
 ) {
     // Capture this before extracting the body so a clear also invalidates pending requests.
-    private val startedAtGeneration = generation
+    private val startedAtGeneration = generation.get()
 
     fun translate(task: TranslationClient.Task, texts: List<String>): List<String> {
         task.ensureActive()
@@ -40,7 +41,7 @@ internal class TranslationCache(
             logError("Unable to identify translation cache entry")
             return engine.translate(task, texts, target)
         }
-        read(file, texts.size)?.let {
+        read(file, texts.size, startedAtGeneration)?.let {
             logDebug("Translation cache hit")
             return it
         }
@@ -51,7 +52,7 @@ internal class TranslationCache(
         runCatching {
             val bytes = cipher.encrypt(JSONArray(result).toString().toByteArray(), file.name)
             synchronized(Companion) {
-                if (startedAtGeneration == generation && !task.cancelled) write(file, bytes)
+                if (startedAtGeneration == generation.get() && !task.cancelled) write(file, bytes)
             }
         }.onFailure { logError("Unable to cache translation") }
         return result
@@ -81,13 +82,18 @@ internal class TranslationCache(
         private val validAge = 0L until TimeUnit.DAYS.toMillis(7)
         private val cipher = TranslationCipher("${BuildConfig.APPLICATION_ID}.translation.cache.v1")
 
-        @Volatile
-        private var generation = 0L
+        private val generation = AtomicLong()
+
+        /** Stop pending requests from reading or populating the cache without deleting saved translations. */
+        fun invalidatePending() {
+            generation.incrementAndGet()
+        }
 
         private fun directory(context: Context) = File(context.cacheDir, "${BuildConfig.APPLICATION_ID}.translations")
 
         @Synchronized
-        private fun read(file: File, count: Int): List<String>? = runCatching {
+        private fun read(file: File, count: Int, startedAt: Long): List<String>? = runCatching {
+            if (startedAt != generation.get()) return null
             with(file) {
                 if (!isFile) return null
                 check(System.currentTimeMillis() - lastModified() in validAge)
@@ -138,7 +144,7 @@ internal class TranslationCache(
         /** Removes only BetterOutlook translations. Report failures instead of claiming a partial clear succeeded. */
         @Synchronized
         fun clear(context: Context) {
-            generation++
+            invalidatePending()
             with(directory(context)) {
                 if (!exists()) return
                 checkNotNull(listFiles()).forEach { it.delete() }

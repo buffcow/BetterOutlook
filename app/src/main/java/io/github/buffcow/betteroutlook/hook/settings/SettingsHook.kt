@@ -29,7 +29,7 @@ internal class SettingsHook(
     private val resolver: DexKitResolver,
     private val refreshToolbar: () -> Unit,
     private val refreshFolders: () -> Unit,
-    private val refreshTranslation: () -> Unit,
+    private val refreshTranslation: (FeatureSettings.TranslationChange) -> Unit,
 ) : HookInstaller() {
     private val entries = WeakHashMap<Activity, Any>()
     private var stopped = false

@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.annotation.StringRes
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
+import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings.TranslationChange
 import io.github.buffcow.betteroutlook.hook.settings.NativeSettingsRows
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
@@ -38,28 +39,40 @@ internal class TranslationSettingsDialog(
     private val owner: Activity,
     private val settings: FeatureSettings,
     private val controls: NativeSettingsRows,
-    private val refresh: () -> Unit,
+    private val refresh: (TranslationChange) -> Unit,
 ) {
     private val strings = ModuleResources.from(owner)
     private val forms = EngineForm.createAll(owner, settings, strings)
     private var selectedProvider = settings.translationProvider
     private val selectedForm get() = forms[selectedProvider]
     private val enabled = controls.SwitchRow(owner, strings[R.string.translation_enable], settings.translationEnabled) {
+        settings.translationEnabled = it
         if (!it) selectedForm?.cancelPending()
         updateForm()
+        refresh(TranslationChange.REBIND)
     }
     private val hideSameLanguage = controls.SwitchRow(
         owner, strings[R.string.translation_hide_same_language], settings.hideSameLanguageBar,
         strings[R.string.translation_hide_same_language_summary],
-    ).apply { isEnabled = settings.detectMessageLanguage }
+    ) {
+        settings.hideSameLanguageBar = it
+        refresh(TranslationChange.REBIND)
+    }.apply { isEnabled = settings.detectMessageLanguage }
     private val detectLanguage = controls.SwitchRow(
         owner, strings[R.string.translation_detect_language], settings.detectMessageLanguage,
         strings[R.string.translation_detect_language_summary],
-    ) { hideSameLanguage.isEnabled = it }
+    ) {
+        settings.detectMessageLanguage = it
+        hideSameLanguage.isEnabled = it
+        if (hideSameLanguage.isChecked) refresh(TranslationChange.REBIND)
+    }
     private val earlyBar = controls.SwitchRow(
         owner, strings[R.string.translation_show_bar_early], settings.showTranslationBarEarly,
         strings[R.string.translation_show_bar_early_summary],
-    )
+    ) {
+        settings.showTranslationBarEarly = it
+        refresh(TranslationChange.BAR_TIMING)
+    }
     private val form = LinearLayout(owner).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, 0, 0, owner.dp(4))
@@ -76,27 +89,36 @@ internal class TranslationSettingsDialog(
             })
         }
     }
-    private val bilingual = controls.SwitchRow(owner, strings[R.string.translation_default_bilingual], settings.bilingual)
+    private val bilingual = controls.SwitchRow(
+        owner, strings[R.string.translation_default_bilingual], settings.bilingual,
+    ) {
+        settings.bilingual = it
+        refresh(TranslationChange.DISPLAY_MODE)
+    }
     private val cache = controls.SwitchRow(
         owner, strings[R.string.translation_cache], settings.cacheTranslations,
         strings[R.string.translation_cache_summary],
-    )
+    ) {
+        settings.cacheTranslations = it
+        if (!it) TranslationCache.invalidatePending()
+    }
     private val switches = listOf(enabled, detectLanguage, hideSameLanguage, earlyBar, bilingual, cache)
     private val notice = TextView(owner).apply { textSize = 13f }
     private val status = statusView()
-    private var selectedTarget = settings.translationTarget
     private val targetPicker = LanguagePicker(owner, strings, allowAutomatic = true).apply {
-        display(selectedTarget)
+        display(settings.translationTarget)
         button.setOnClickListener {
-            show(selectedTarget) { language ->
-                selectedTarget = language
+            show(settings.translationTarget) { language ->
+                settings.translationTarget = language
                 display(language)
                 status.clear()
+                refresh(TranslationChange.REBIND)
             }
         }
     }
     private val cacheStatus = statusView().apply { visibility = View.GONE }
     private val test = actionButton(R.string.translation_test) { submit(testOnly = true) }
+    private val save = actionButton(R.string.translation_save) { submit(testOnly = false) }
     private val clearCache = actionButton(R.string.translation_clear_cache) {
         val context = owner.applicationContext
         runTask(R.string.translation_clearing_cache, cacheStatus, {
@@ -122,10 +144,15 @@ internal class TranslationSettingsDialog(
 
     private fun LinearLayout.addDivider() {
         val color = owner.outlookColor("outlook_app_divider")
-        addInsetView(View(owner).apply {
+        val divider = View(owner).apply {
             setBackgroundColor(color ?: notice.currentTextColor)
             if (color == null) alpha = 0.12f
-        }, owner.dp(1))
+        }
+        if (orientation == LinearLayout.HORIZONTAL) {
+            addView(divider, owner.dp(1), owner.dp(24))
+        } else {
+            addInsetView(divider, owner.dp(1))
+        }
     }
 
     private fun LinearLayout.addInsetView(child: View, height: Int = WRAP_CONTENT) {
@@ -181,7 +208,13 @@ internal class TranslationSettingsDialog(
                 }
             }
             addInsetView(notice)
-            addInsetView(test)
+            addInsetView(LinearLayout(owner).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(test, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addDivider()
+                addView(save, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            })
             addInsetView(status)
         }
         val page = LinearLayout(owner).apply {
@@ -194,8 +227,7 @@ internal class TranslationSettingsDialog(
         dialog = AlertDialog.Builder(owner)
             .setTitle(strings[R.string.settings_translation])
             .setView(content)
-            .setPositiveButton(strings[R.string.translation_save], null)
-            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(strings[R.string.settings_close], null)
             .setNeutralButton(strings[R.string.translation_clear_engine], null)
             .create()
         with(dialog) {
@@ -210,15 +242,16 @@ internal class TranslationSettingsDialog(
                 forms.values.forEach { it.dispose() }
                 onDismiss()
             }
-            updateForm()
             show()
-            updateClearButton()
-            getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submit(testOnly = false) }
-            getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-                settings.clearTranslation(selectedProvider)
-                refresh()
-                dismiss()
+            getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val fields = selectedForm ?: return@setOnClickListener
+                settings.clearTranslation(fields.provider)
+                fields.onCleared()
+                engineUpdated(R.string.translation_clear_success)
+                // The dialog button is reachable even when the feedback is below the viewport.
+                content.post { content.smoothScrollTo(0, page.height) }
             }
+            updateForm()
         }
     }
 
@@ -231,13 +264,8 @@ internal class TranslationSettingsDialog(
             val info = get(selectedProvider.notice)
             if (selectedForm == null) info else getString(R.string.translation_notice, info)
         }
-        if (dialog.isShowing) updateClearButton()
-    }
-
-    private fun updateClearButton() {
-        val hasConfig = selectedForm?.canClear == true
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.visibility =
-            if (enabled.isChecked && hasConfig) View.VISIBLE else View.GONE
+            if (enabled.isChecked && selectedForm?.canClear == true) View.VISIBLE else View.GONE
     }
 
     fun dismiss() {
@@ -247,22 +275,10 @@ internal class TranslationSettingsDialog(
     }
 
     private fun submit(testOnly: Boolean) {
-        if (task != null) return
-        if (!enabled.isChecked) {
-            settings.translationEnabled = false
-            refresh()
-            dialog.dismiss()
-            return
-        }
+        if (task != null || !enabled.isChecked) return
         val provider = selectedProvider
-        val target = selectedTarget
-        val resolved = target ?: TranslationLanguage.automatic(owner)
+        val resolved = settings.translationTarget ?: TranslationLanguage.automatic(owner)
         val buildEngine = selectedForm?.snapshot()
-        val detectMessageLanguage = detectLanguage.isChecked
-        val hideSameLanguageBar = hideSameLanguage.isChecked
-        val showBoth = bilingual.isChecked
-        val showBarEarly = earlyBar.isChecked
-        val cacheTranslations = cache.isChecked
         val progress = if (testOnly) R.string.translation_testing else R.string.translation_saving
         runTask(progress, status, {
             val engine = buildEngine?.invoke() ?: checkNotNull(settings.translationEngine(provider))
@@ -275,18 +291,17 @@ internal class TranslationSettingsDialog(
             if (testOnly) {
                 status.success(strings[R.string.translation_test_success])
             } else {
-                settings.saveTranslation(
-                    engine, target,
-                    detectMessageLanguage = detectMessageLanguage,
-                    hideSameLanguageBar = hideSameLanguageBar,
-                    bilingual = showBoth,
-                    showBarEarly = showBarEarly,
-                    cacheTranslations = cacheTranslations,
-                )
-                refresh()
-                dialog.dismiss()
+                settings.saveTranslationEngine(engine)
+                selectedForm?.onSaved()
+                engineUpdated(R.string.translation_save_success)
             }
         }
+    }
+
+    private fun engineUpdated(@StringRes message: Int) {
+        updateForm()
+        refresh(TranslationChange.REBIND)
+        status.success(strings[message])
     }
 
     private fun <T> runTask(
@@ -315,14 +330,12 @@ internal class TranslationSettingsDialog(
         switches.forEach { it.isEnabled = !busy && (it !== hideSameLanguage || detectLanguage.isChecked) }
         targetPicker.button.isEnabled = !busy
         test.isEnabled = !busy
+        save.isEnabled = !busy
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.isEnabled = !busy
         clearCache.isEnabled = !busy
         forms.values.forEach { it.setBusy(busy) }
         with(engines) {
             for (index in 0 until childCount) getChildAt(index).isEnabled = !busy
-        }
-        with(dialog) {
-            getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = !busy
-            getButton(AlertDialog.BUTTON_NEUTRAL)?.isEnabled = !busy
         }
     }
 }

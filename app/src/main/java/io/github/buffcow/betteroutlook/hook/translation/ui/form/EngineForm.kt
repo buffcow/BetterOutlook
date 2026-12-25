@@ -30,14 +30,16 @@ import io.github.buffcow.betteroutlook.resource.dp
  */
 internal abstract class EngineForm<T : TranslationEngine>(
     protected val owner: Activity,
-    settings: FeatureSettings,
+    private val settings: FeatureSettings,
     protected val strings: ModuleResources,
     val provider: TranslationProvider<T>,
 ) {
     val view = LinearLayout(owner).apply { orientation = LinearLayout.VERTICAL }
-    protected val saved = settings.translationEngine(provider)
+    protected var saved = settings.translationEngine(provider)
+        private set
     val canClear get() = saved != null
     private val controls = mutableListOf<View>()
+    private val keyHints = mutableMapOf<EditText, Pair<Int, Int>>()
 
     // Read only the selected form on the UI thread. Keystore work stays on the worker.
     abstract fun snapshot(): () -> T
@@ -64,16 +66,34 @@ internal abstract class EngineForm<T : TranslationEngine>(
         controls.forEach { it.isEnabled = !busy }
     }
 
+    fun onSaved() {
+        saved = settings.translationEngine(provider)
+        keyHints.forEach { (input, hints) ->
+            input.apply {
+                hint = strings[hints.second]
+                setText("")
+            }
+        }
+    }
+
+    fun onCleared() {
+        cancelPending()
+        saved = null
+        controls.filterIsInstance<EditText>().forEach { it.setText("") }
+        keyHints.forEach { (input, hints) -> input.hint = strings[hints.first] }
+    }
+
     fun dispose() {
         cancelPending()
-        controls.filterIsInstance<EditText>().forEach {
-            if (it.transformationMethod is PasswordTransformationMethod) it.setText("")
-        }
+        keyHints.keys.forEach { it.setText("") }
     }
 
     protected fun keyField(@StringRes label: Int, @StringRes hint: Int, @StringRes savedHint: Int) =
         field(EditText(owner), label, if (canClear) savedHint else hint, InputType.TYPE_TEXT_VARIATION_PASSWORD)
-            .apply { transformationMethod = PasswordTransformationMethod.getInstance() }
+            .apply {
+                transformationMethod = PasswordTransformationMethod.getInstance()
+                keyHints[this] = hint to savedHint
+            }
 
     protected fun <V : EditText> field(
         input: V,

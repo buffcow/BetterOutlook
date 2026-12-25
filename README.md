@@ -46,14 +46,15 @@ Microsoft Translator is the default engine. To change it, open **Settings → Mo
 
 **Target language** starts on **Auto**, which shows the language it will use in parentheses. It follows Outlook’s
 language preferences, then the system’s, falling back to English if none are supported. To keep a fixed language,
-select its native name from the list. **Test connection** translates a sample using the selected language and
-current fields. Choose a default view and tap **Save**.
-Settings apply to all accounts. Switching to Microsoft Translator preserves both saved keys. Android Keystore protects
+select its native name from the list. The target language and all switches take effect immediately for all accounts.
+Tap **Save** only when changing the default translator or its configuration. **Test connection** translates a sample
+using the selected language and current fields. **Close** discards unsaved engine changes.
+Switching to Microsoft Translator preserves both saved keys. Android Keystore protects
 the keys for custom AI and Azure. Leave the key blank to reuse it for the same engine and endpoint. Disabling translation
 keeps your settings. **Clear engine** removes only the selected AI or Azure configuration.
 
 To hide the translation bar for messages in your target language, turn on **Detect message language**, then **Hide the bar for
-matching languages**, and tap **Save**. Both switches are off by default. BetterOutlook checks
+matching languages**. Both switches are off by default. BetterOutlook checks
 the message only when both are on. Detection depends on Android’s text classifier and does not contact your
 translation provider. If detection fails, times out or gives an uncertain result, the bar stays visible.
 This includes cases where Android cannot distinguish Simplified from Traditional Chinese.
@@ -69,7 +70,7 @@ translation without contacting the provider. **Test connection** always contacts
 
 BetterOutlook encrypts translations in Outlook’s private cache. Entries expire after 7 days. The cache holds up to
 200 entries or 10 MiB, whichever limit comes first. Android may remove them sooner. Turn off **Cache translations**
-and tap **Save** to stop reading and writing entries. **Clear translation cache** immediately removes cached translations
+to stop reading and writing entries immediately. **Clear translation cache** removes cached translations
 for all accounts without changing engine settings.
 
 Only translate mail you can share with your provider. A new translation sends body text, which may include quotes or
