@@ -7,6 +7,7 @@ import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.OutlookCompose
 import io.github.buffcow.betteroutlook.logError
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
+import java.lang.reflect.Method
 
 /**
  * Renders Outlook's native settings rows in Compose lists and Android dialogs.
@@ -15,9 +16,8 @@ import io.github.buffcow.betteroutlook.resource.outlookResourceId
  * Email: 42611305+buffcow@users.noreply.github.com
  * <p>Create on 2026/12/24 16:26</p>
  */
-internal class NativeSettingsRows(loader: ClassLoader, private val compose: OutlookCompose) {
+internal class NativeSettingsRows(loader: ClassLoader, private val compose: OutlookCompose, private val text: Method) {
     val items: Class<*> = loader.loadClass("com.microsoft.office.outlook.settingsui.compose.ui.SettingsListItemKt")
-    private val text = loader.loadClass("f3.im").findMethod("d", 21)
     private val primaryText = runCatching { resolvePrimaryText(loader) }
         .onFailure { logError("Unable to resolve Outlook's primary text color", it) }.getOrNull()
 

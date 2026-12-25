@@ -1,8 +1,10 @@
 [versions]
 agp = "9.5.3"
+dexkit = "2.3.1"
 libxposed = "102.0.0"
 
 [libraries]
+dexkit = { module = "org.luckypray:dexkit", version.ref = "dexkit" }
 libxposed-api = { module = "io.github.libxposed:api", version.ref = "libxposed" }
 androidx-annotation = { module = "androidx.annotation:annotation", version = "1.11.0" }
 

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
 import io.github.buffcow.betteroutlook.R
+import io.github.buffcow.betteroutlook.dexkit.SettingsTargets
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.OutlookCompose
@@ -22,6 +23,7 @@ import io.github.buffcow.betteroutlook.resource.outlookResourceId
 internal class NativeSettingsDialog(
     loader: ClassLoader,
     private val compose: OutlookCompose,
+    targets: SettingsTargets,
     private val settings: FeatureSettings,
     private val refreshToolbar: () -> Unit,
     private val refreshFolders: () -> Unit,
@@ -31,19 +33,20 @@ internal class NativeSettingsDialog(
         .findMethod("OutlookAlertDialog", 10)
     private val button = loader.loadClass("com.microsoft.office.outlook.uicomposekit.ui.dialogs.OutlookDialogButton")
         .constructors.single { it.parameterCount == 6 }
-    private val controls = NativeSettingsRows(loader, compose)
+    private val controls = NativeSettingsRows(loader, compose, targets.text)
 
     // Outlook 5.2648.2's LazyColumn and LazyListScope.item keep the rows scrollable without
     // the fixed 24 dp spacing between sections in DiagnosticsColumn.
-    private val column = loader.loadClass("e2.e").findMethod("b", 13)
-    private val item = loader.loadClass("e2.i0").findMethod("h", 3)
+    private val column = targets.column
+    private val item = targets.item
+    private val emptyModifier = targets.emptyModifier
     private val columnModifier by lazy {
         loader.runCatching { rowInsets() }
             .onFailure { logError("Unable to align switches with the dialog title", it) }.getOrNull()
     }
 
     private fun ClassLoader.rowInsets(): Any? {
-        val modifier = loadClass($$"c4.k$a").getField("a").get(null)
+        val modifier = emptyModifier?.get(null) ?: return null
         // Let the native list items use the dialog's existing insets for their 16 dp side padding.
         val outset = loadClass("com.microsoft.office.outlook.today.ui.myoutlook.MyOutlookPostFooterKt")
             .declaredMethods.single { method ->
@@ -54,9 +57,7 @@ internal class NativeSettingsDialog(
 
     private val items = controls.items
     private val navigation = items.findMethod("SettingsListItem", 12)
-    private val titleText = items.declaredMethods.single {
-        with(it) { name.startsWith("SettingsTitleText-") && parameterCount == 7 }
-    }
+    private val titleText = targets.titleText
     private val rowIcon = items.declaredMethods.singleOrNull {
         with(it) { name.startsWith("SettingsListItemIcon-") && parameterCount == 9 }
     }

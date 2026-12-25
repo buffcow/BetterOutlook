@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.view.Menu
 import android.view.MenuItem
+import io.github.buffcow.betteroutlook.dexkit.ClassicToolbarTargets
 import io.github.buffcow.betteroutlook.extension.findField
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
@@ -105,14 +106,12 @@ internal class MailToolbar(
     // The classic partner composer dispatches menu IDs through its own map and listener.
     // Keeping Outlook's listener also avoids retaining this module across hot reloads.
     @Suppress("UNCHECKED_CAST")
-    fun classic(composer: Any, activity: Activity, menu: Menu) {
-        val type = composer.javaClass
-        val host = type.findField("d").get(composer) ?: return
+    fun classic(targets: ClassicToolbarTargets, composer: Any, activity: Activity, menu: Menu) {
+        val host = targets.host.get(composer) ?: return
         if (!hostType.isInstance(host)) return
-        val entries = type.findField("k").get(composer) as MutableMap<Int, Any>
-        val tint = type.findField("h").get(composer) as? ColorStateList
-        val listener = loader.loadClass("com.acompli.acompli.fragments.g1")
-            .getConstructor(type).newInstance(composer) as MenuItem.OnMenuItemClickListener
+        val entries = targets.entries.get(composer) as MutableMap<Int, Any>
+        val tint = targets.tint?.get(composer) as? ColorStateList
+        val listener = targets.listener.newInstance(composer) as MenuItem.OnMenuItemClickListener
         val icon = activity.icon()
         val item = with(menu) {
             findItem(label) ?: add(Menu.NONE, label, Menu.NONE, label).apply { isVisible = false }

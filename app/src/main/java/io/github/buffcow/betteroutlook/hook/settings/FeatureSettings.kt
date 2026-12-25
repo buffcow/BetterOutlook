@@ -20,11 +20,18 @@ import io.github.buffcow.betteroutlook.logError
 internal class FeatureSettings(loader: ClassLoader) {
     // AttachContextStep publishes the application before the inbox runs. Resolve it lazily
     // so this also works after a hot reload, when startup callbacks are not replayed.
+    private val application by lazy {
+        runCatching {
+            loader.loadClass("com.microsoft.office.outlook.perfkv.PerfKV")
+                .findMethod("getApplication").invokeUnwrapped(null) as Context
+        }.onFailure { logError("Unable to resolve Outlook application", it) }.getOrNull()
+    }
+
+    fun applicationInfo() = application?.applicationInfo
+
     private val applicationStore by lazy {
         runCatching {
-            val application = loader.loadClass("com.microsoft.office.outlook.perfkv.PerfKV")
-                .findMethod("getApplication").invokeUnwrapped(null) as Context
-            open(application)
+            application?.let(::open)
         }.onFailure { logError("Unable to load BetterOutlook settings at startup", it) }.getOrNull()
     }
 

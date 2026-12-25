@@ -2,6 +2,8 @@ package io.github.buffcow.betteroutlook.hook.settings
 
 import android.app.Activity
 import io.github.buffcow.betteroutlook.R
+import io.github.buffcow.betteroutlook.dexkit.DexKitResolver
+import io.github.buffcow.betteroutlook.dexkit.SettingsTargets
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.HookInstaller
@@ -24,6 +26,7 @@ internal class SettingsHook(
     private val loader: ClassLoader,
     private val hooks: HookRegistry,
     private val settings: FeatureSettings,
+    private val resolver: DexKitResolver,
     private val refreshToolbar: () -> Unit,
     private val refreshFolders: () -> Unit,
     private val refreshTranslation: () -> Unit,
@@ -35,7 +38,9 @@ internal class SettingsHook(
         val click = loadClass("${PACKAGE}ui.SettingsListLayoutKt")
             .findMethod($$"SettingsListLayout$lambda$2$0$0$1$7$0", 2)
         val compose = OutlookCompose(loader, click.returnType)
-        val dialog = NativeSettingsDialog(loader, compose, settings, refreshToolbar, refreshFolders, refreshTranslation)
+        val dialog = NativeSettingsDialog(
+            loader, compose, SettingsTargets(loader, resolver), settings, refreshToolbar, refreshFolders, refreshTranslation,
+        )
         val destroy = loadClass("com.microsoft.office.outlook.ui.settings.SettingsActivityV2")
             .findMethod("onMAMDestroy")
         val localActivity = loadClass("${PACKAGE}hosts.SettingsHostKt")

@@ -47,5 +47,6 @@ android {
 
 dependencies {
     implementation(libs.androidx.annotation)
+    implementation(libs.dexkit)
     compileOnly(libs.libxposed.api)
 }

@@ -1,6 +1,8 @@
 package io.github.buffcow.betteroutlook
 
+import android.content.pm.ApplicationInfo
 import android.os.Process
+import io.github.buffcow.betteroutlook.dexkit.DexKitResolver
 import io.github.buffcow.betteroutlook.hook.HookInstaller
 import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.InboxAdsHook
@@ -40,7 +42,7 @@ class MainModule : XposedModule() {
             return
         }
         logPackageReady(param)
-        installHooks(param.classLoader)
+        installHooks(param.classLoader, info = param.applicationInfo)
     }
 
     override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
@@ -112,23 +114,31 @@ class MainModule : XposedModule() {
         }
     }
 
-    private fun installHooks(classLoader: ClassLoader, oldHooks: List<HookHandle> = emptyList()) {
+    private fun installHooks(
+        classLoader: ClassLoader,
+        oldHooks: List<HookHandle> = emptyList(),
+        info: ApplicationInfo? = null,
+    ) {
         val hooks = HookRegistry(oldHooks)
+        var activeResolver: DexKitResolver? = null
         try {
             val settings = FeatureSettings(classLoader)
+            val resolver = DexKitResolver(classLoader, info ?: settings.applicationInfo())
+            activeResolver = resolver
             installHookSafely(InboxAdsHook(classLoader, hooks, settings))
             installHookSafely(PreferMarkReadHook(classLoader, hooks, settings))
             installHookSafely(MessageScrollingHook(classLoader, hooks, settings))
-            val markRead = MarkAllReadHook(classLoader, hooks, settings)
+            val markRead = MarkAllReadHook(classLoader, hooks, settings, resolver)
             markAllReadHook = markRead.also(::installHookSafely)
             val spam = SpamUnreadHook(classLoader, hooks, settings).also(::installHookSafely)
             val translation = MailTranslationHook(classLoader, hooks, settings)
             translationHook = translation.also(::installHookSafely)
             settingsHook = SettingsHook(
-                classLoader, hooks, settings, markRead::onSettingChanged, spam::onSettingChanged,
+                classLoader, hooks, settings, resolver, markRead::onSettingChanged, spam::onSettingChanged,
                 translation::onSettingChanged,
             ).also(::installHookSafely)
         } finally {
+            activeResolver?.close()
             hooks.removeObsoleteHooks()
         }
         // Publish only after installation so a reload cannot take over during startup.

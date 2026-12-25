@@ -4,6 +4,8 @@ import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.view.Menu
+import io.github.buffcow.betteroutlook.dexkit.ClassicToolbarTargets
+import io.github.buffcow.betteroutlook.dexkit.DexKitResolver
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.hook.HookInstaller
 import io.github.buffcow.betteroutlook.hook.HookRegistry
@@ -23,6 +25,7 @@ internal class MarkAllReadHook(
     private val loader: ClassLoader,
     private val hooks: HookRegistry,
     private val settings: FeatureSettings,
+    private val resolver: DexKitResolver,
 ) : HookInstaller() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var toolbar: MailToolbar
@@ -116,8 +119,10 @@ internal class MarkAllReadHook(
             val navigation = loader.loadClass(
                 "com.microsoft.office.outlook.platform.navigation.NavigationToolbarMenuComposerKt"
             )
-            after("menu", navigation.findMethod($$"compose$lambda$0", 3)) { _, args ->
-                toolbar.classic(requireNotNull(args[0]), args[1] as Activity, args[2] as Menu)
+            val menu = navigation.findMethod($$"compose$lambda$0", 3)
+            val targets = ClassicToolbarTargets(menu.parameterTypes[0], resolver)
+            after("menu", menu) { _, args ->
+                toolbar.classic(targets, requireNotNull(args[0]), args[1] as Activity, args[2] as Menu)
             }
             logDebug("Installed classic mark-read action")
         }.onFailure { logError("Unable to install classic mark-read action", it) }
