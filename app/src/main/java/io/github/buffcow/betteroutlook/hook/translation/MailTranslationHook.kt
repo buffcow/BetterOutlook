@@ -209,7 +209,10 @@ internal class MailTranslationHook(
         private val script = TranslationScript()
         private val bar by lazy(LazyThreadSafetyMode.NONE) { TranslationBar(body.context) }
         private var barState = BarState.UNBOUND
-        private val detectionTimeout = Runnable { finishDetection(null) }
+        private val detectionTimeout = Runnable { finishDetection(null, timedOut = true) }
+        private val detectionRetry = Runnable { retryDetection() }
+        private var retriedDetection = false
+        private var sampledEarly = false
         private var request: TranslationClient.Task? = null
         private var detection: TranslationClient.Task? = null
         private var target = settings.translationTarget ?: TranslationLanguage.automatic(body.context)
@@ -294,10 +297,28 @@ internal class MailTranslationHook(
             // Cover both sampling and classification. Render passes cancel jobs tagged with the view,
             // so this deadline belongs to the session and cannot be extended by image reflows.
             main.postDelayed(detectionTimeout, DETECTION_TIMEOUT_MS)
+            readSample()
+        }
+
+        private fun readSample() {
             runCatching {
+                sampledEarly = renderer.visible(view)
                 evaluateInSession(script.sample()) { value ->
                     if (barState != BarState.CHECKING) return@evaluateInSession
                     runCatching { detectLanguage(value) }.onFailure { finishDetection(null) }
+                }
+            }.onFailure { finishDetection(null) }
+        }
+
+        private fun retryDetection(): Unit = synchronized(this@MailTranslationHook) {
+            if (barState != BarState.CHECKING || sessions[view] !== this) return
+            runCatching {
+                if (!current()) return rebind()
+                // Outlook may have replaced the placeholder root since the first sample.
+                // Re-establish the document token before sampling, while the bar is still hidden.
+                evaluateInSession(script.bind()) { result ->
+                    if (barState != BarState.CHECKING) return@evaluateInSession
+                    if (result == "1") readSample() else finishDetection(null)
                 }
             }.onFailure { finishDetection(null) }
         }
@@ -318,16 +339,28 @@ internal class MailTranslationHook(
 
         private fun cancelDetection() {
             main.removeCallbacks(detectionTimeout)
+            main.removeCallbacks(detectionRetry)
             detection?.cancel()
             detection = null
         }
 
-        private fun finishDetection(source: TranslationLanguage?): Unit = synchronized(this@MailTranslationHook) {
+        private fun finishDetection(
+            source: TranslationLanguage?,
+            timedOut: Boolean = false,
+        ): Unit = synchronized(this@MailTranslationHook) {
             // Decide once. Never withdraw a visible bar because of a late result.
             if (barState != BarState.CHECKING || sessions[view] !== this) return
-            cancelDetection()
             runCatching {
                 if (!current()) return rebind()
+                // Retry an inconclusive sample or a non-match taken before rendering completed.
+                // Keep the original timeout so a slow classifier cannot postpone the bar indefinitely.
+                if (!timedOut && !retriedDetection && (source == null || (sampledEarly && source != target))) {
+                    retriedDetection = true
+                    main.postDelayed(detectionRetry, DETECTION_RETRY_MS)
+                    return
+                }
+                cancelDetection()
+                if (timedOut) logDebug("Message language detection timed out, showing translation bar")
                 if (source == target) barState = BarState.HIDDEN else showBar()
             }.onFailure {
                 remove(view)
@@ -560,6 +593,8 @@ internal class MailTranslationHook(
     }
 
     private companion object {
-        const val DETECTION_TIMEOUT_MS = 100L
+        // The first classification can include system service startup and lazy ICU initialization.
+        const val DETECTION_TIMEOUT_MS = 1_200L
+        const val DETECTION_RETRY_MS = 150L
     }
 }
