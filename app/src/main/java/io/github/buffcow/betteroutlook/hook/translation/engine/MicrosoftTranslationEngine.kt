@@ -16,8 +16,8 @@ import java.net.URL
 internal abstract class MicrosoftTranslationEngine(
     provider: TranslationProvider<*>,
     private val endpoint: (String) -> URL,
-    maxSegments: Int = Int.MAX_VALUE,
-    maxCharacters: Int = Int.MAX_VALUE,
+    maxSegments: Int,
+    maxCharacters: Int,
 ) : TranslationEngine(provider, maxSegments, maxCharacters) {
     private fun endpointFor(target: TranslationLanguage) =
         endpoint(if (target == TranslationLanguage.BRAZILIAN_PORTUGUESE) "pt" else target.tag)

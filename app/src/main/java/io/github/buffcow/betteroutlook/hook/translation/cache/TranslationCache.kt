@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Reuses complete translations for one message and engine across reading sessions.
+ * Reuses complete paragraph translations within an account and engine across reading sessions.
  * File I/O and encryption run on translation workers. No network call holds the cache lock.
  *
  * @author qingyu
@@ -28,46 +28,69 @@ import java.util.concurrent.atomic.AtomicLong
 internal class TranslationCache(
     private val context: Context,
     private val account: Any,
-    private val messageId: Any,
     private val engine: TranslationEngine,
     private val target: TranslationLanguage,
 ) {
     // Capture this before extracting the body so a clear also invalidates pending requests.
     private val startedAtGeneration = generation.get()
 
-    fun translate(task: TranslationClient.Task, texts: List<String>): List<String> {
-        task.ensureActive()
-        val file = runCatching { File(directory(context), key(texts)) }.getOrElse {
-            logError("Unable to identify translation cache entry")
-            return engine.translate(task, texts, target)
-        }
-        read(file, texts.size, startedAtGeneration)?.let {
-            logDebug("Translation cache hit")
-            return it
-        }
+    private val file by lazy { File(directory(context), key(null)) }
 
-        val result = engine.translate(task, texts, target)
-        task.ensureActive()
+    fun read(sources: Set<List<String>>): Map<List<String>, List<String>> = runCatching {
+        if (sources.isEmpty() || startedAtGeneration != generation.get()) return emptyMap()
+        val entries = synchronized(Companion) { load(file) }
+        if (entries.isEmpty()) return emptyMap()
+        val hits = buildMap {
+            for (source in sources) {
+                val entry = entries[key(source)] ?: continue
+                if (entry.values.size == source.size) put(source, entry.values)
+            }
+        }
+        if (startedAtGeneration != generation.get()) return emptyMap()
+        if (hits.isNotEmpty()) logDebug("Translation cache hit")
+        hits
+    }.getOrElse {
+        logError("Unable to identify translation cache entry")
+        emptyMap()
+    }
+
+    fun write(task: TranslationClient.Task, fresh: Map<List<String>, List<String>>) {
         // A full disk, missing keystore or evicted directory must never discard a valid translation.
         runCatching {
-            val bytes = cipher.encrypt(JSONArray(result).toString().toByteArray(), file.name)
+            if (startedAtGeneration != generation.get() || task.cancelled) return
+            val now = System.currentTimeMillis()
+            val additions = fresh.map { (source, values) -> key(source) to Entry(now, values) }
             synchronized(Companion) {
+                if (startedAtGeneration != generation.get() || task.cancelled) return
+                // Merge under the lock so simultaneous translations do not erase each other.
+                val entries = load(file).apply { putAll(additions) }
+                val data = StringBuilder("[")
+                var size = 2
+                for ((hash, entry) in entries.entries.sortedByDescending { it.value.created }) {
+                    val row = JSONArray().put(hash).put(entry.created).put(JSONArray(entry.values)).toString()
+                    size += row.toByteArray().size + 1
+                    if (size > MAX_ENTRY_BYTES - 64) break
+                    if (data.length > 1) data.append(',')
+                    data.append(row)
+                }
+                val bytes = cipher.encrypt(data.append(']').toString().toByteArray(), file.name)
                 if (startedAtGeneration == generation.get() && !task.cancelled) write(file, bytes)
             }
         }.onFailure { logError("Unable to cache translation") }
-        return result
     }
 
-    // Outlook's AccountId and MessageId are Parcelable. Hash their values and the ordered,
-    // length-delimited segments, excluding the per-render run ID and the display mode.
-    private fun key(texts: List<String>): String = Parcel.obtain().run {
+    // Outlook's AccountId and MessageId are Parcelable. Hash only the account for the file,
+    // then the ordered, length-delimited segments, excluding the per-render run ID and the display mode.
+    private fun key(texts: List<String>?): String = Parcel.obtain().run {
         try {
-            writeString("v1:${target.tag}")
-            writeParcelable(account as Parcelable, 0)
-            writeParcelable(messageId as Parcelable, 0)
-            writeString(engine.provider.id)
-            writeStringList(engine.cacheParameters(target))
-            writeStringList(texts)
+            if (texts == null) {
+                writeString("v2:${target.tag}")
+                writeParcelable(account as Parcelable, 0)
+                writeString(engine.provider.id)
+                writeStringList(engine.cacheParameters(target))
+            } else {
+                writeStringList(texts)
+            }
             val digest = MessageDigest.getInstance("SHA-256").digest(marshall())
             Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         } finally {
@@ -75,10 +98,12 @@ internal class TranslationCache(
         }
     }
 
+    private data class Entry(val created: Long, val values: List<String>)
+
     companion object {
         private const val MAX_FILES = 200
         private const val MAX_BYTES = 10L * 1024 * 1024
-        private const val MAX_ENTRY_BYTES = 1024 * 1024
+        private const val MAX_ENTRY_BYTES = 3 * 1024 * 1024
         private val validAge = 0L until TimeUnit.DAYS.toMillis(7)
         private val cipher = TranslationCipher("${BuildConfig.APPLICATION_ID}.translation.cache.v1")
 
@@ -91,23 +116,29 @@ internal class TranslationCache(
 
         private fun directory(context: Context) = File(context.cacheDir, "${BuildConfig.APPLICATION_ID}.translations")
 
-        @Synchronized
-        private fun read(file: File, count: Int, startedAt: Long): List<String>? = runCatching {
-            if (startedAt != generation.get()) return null
+        private fun load(file: File): MutableMap<String, Entry> = runCatching {
             with(file) {
-                if (!isFile) return null
-                check(System.currentTimeMillis() - lastModified() in validAge)
+                if (!isFile) return mutableMapOf()
+                val now = System.currentTimeMillis()
+                check(now - lastModified() in validAge)
                 check(length() in 1L..MAX_ENTRY_BYTES.toLong())
                 val json = JSONArray(cipher.decrypt(readBytes(), name).decodeToString())
-                check(json.length() == count)
-                var size = 0
-                List(count) { index ->
-                    val text = json.get(index) as String
-                    size = TranslationEngine.checkedOutputSize(size, text)
-                    text
+                val entries = mutableMapOf<String, Entry>()
+                for (index in 0 until json.length()) {
+                    val row = json.getJSONArray(index)
+                    val created = row.getLong(1)
+                    if (now - created !in validAge) continue
+                    val values = row.getJSONArray(2)
+                    val texts = List(values.length()) { values.get(it) as String }
+                    texts.fold(0, TranslationEngine::checkedOutputSize)
+                    entries[row.getString(0)] = Entry(created, texts)
                 }
+                entries
             }
-        }.onFailure { runCatching { file.delete() } }.getOrNull()
+        }.getOrElse {
+            runCatching { file.delete() }
+            mutableMapOf()
+        }
 
         private fun write(file: File, bytes: ByteArray) {
             if (bytes.size > MAX_ENTRY_BYTES) return

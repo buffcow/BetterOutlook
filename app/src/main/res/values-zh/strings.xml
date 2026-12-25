@@ -30,7 +30,7 @@
     <string name="translation_show_bar_early">提前显示翻译栏</string>
     <string name="translation_show_bar_early_summary">正文可读时就显示翻译栏，无需等待图片加载完成。</string>
     <string name="translation_cache">缓存译文</string>
-    <string name="translation_cache_summary">在本机加密保存译文，7 天内再次翻译同一封邮件时可减少重复请求。</string>
+    <string name="translation_cache_summary">在本机加密保存段落译文，同一账号下可复用 7 天。</string>
     <string name="translation_clear_cache">清空翻译缓存</string>
     <string name="translation_clearing_cache">正在清空翻译缓存…</string>
     <string name="translation_cache_cleared">已清空所有账号的翻译缓存</string>
@@ -70,6 +70,9 @@
     <string name="translation_only">仅译文</string>
     <string name="translation_bilingual">双语对照</string>
     <string name="translation_loading">正在翻译…</string>
+    <string name="translation_progress">%1$d/%2$d</string>
+    <string name="translation_partial">部分段落未翻译。%1$s</string>
+    <string name="translation_changed">正文已变化，点重试翻译新增内容</string>
     <string name="translation_cancel">取消</string>
     <string name="translation_retry">重试</string>
 

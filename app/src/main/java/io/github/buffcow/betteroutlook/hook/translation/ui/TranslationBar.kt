@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.text.Layout
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.Menu
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -21,6 +23,7 @@ import io.github.buffcow.betteroutlook.resource.dp
 import io.github.buffcow.betteroutlook.resource.outlookColor
 import io.github.buffcow.betteroutlook.resource.outlookErrorColor
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
+import kotlin.math.ceil
 
 /**
  * An accessible translation action and message-specific options styled with Outlook's Fluent resources.
@@ -42,11 +45,27 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     private val action = context.translationButton("TextAppearance.Outlook.Body2Strong", padding = 8).apply {
         setTextColor(accent)
     }
+    private val actionWidth = with(action) {
+        val titles = listOf(
+            R.string.translation_translate, R.string.translation_cancel,
+            R.string.translation_retry, R.string.translation_show_original,
+        )
+        val widest = titles.maxOf { Layout.getDesiredWidth(strings[it], paint) }
+        maxOf(minWidth, ceil(widest).toInt() + compoundPaddingLeft + compoundPaddingRight)
+    }
     private val options = ImageButton(context, null, android.R.attr.borderlessButtonStyle).apply {
         contentDescription = strings[R.string.translation_options]
         val icon = context.outlookResourceId("ic_fluent_more_horizontal_24_regular", "drawable")
         setImageResource(if (icon == 0) android.R.drawable.ic_menu_more else icon)
         imageTintList = ColorStateList.valueOf(accent)
+    }
+    private val counter = TextView(context).apply {
+        gravity = Gravity.CENTER
+        setTextColor(accent)
+        maxLines = 1
+        fontFeatureSettings = "tnum"
+        setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, TypedValue.COMPLEX_UNIT_SP)
+        visibility = GONE
     }
     private var popup: PopupMenu? = null
 
@@ -97,14 +116,23 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         }
         addView(details, LayoutParams(0, WRAP_CONTENT, 1f))
         addView(action, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        addView(options, context.dp(48), context.dp(48))
+        // Batch digits occupy the disabled menu's fixed slot. Never measure them as part
+        // of the engine label, which could stack the language picker halfway through a job.
+        addView(FrameLayout(context).apply {
+            addView(options)
+            addView(counter)
+        }, context.dp(48), context.dp(48))
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // Large fonts can make "Show original" consume the entire row on a narrow screen.
         if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
             val limit = maxOf(context.dp(48), MeasureSpec.getSize(widthMeasureSpec) / 3)
-            with(action) { if (maxWidth != limit) maxWidth = limit }
+            with(action) {
+                val reserved = minOf(actionWidth, limit)
+                if (minWidth != reserved) minWidth = reserved
+                if (maxWidth != limit) maxWidth = limit
+            }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
@@ -112,6 +140,13 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     fun display(provider: TranslationProvider<*>, target: TranslationLanguage, translated: Boolean) {
         targetPicker.display(target)
         with(strings) {
+            with(label) {
+                val widest = maxOf(
+                    Layout.getDesiredWidth(strings[provider.title], paint),
+                    Layout.getDesiredWidth(strings[R.string.translation_loading], paint),
+                )
+                minWidth = ceil(widest).toInt() + compoundPaddingLeft + compoundPaddingRight
+            }
             val button = if (translated) R.string.translation_show_original else R.string.translation_translate
             show(get(provider.title), get(button))
         }
@@ -133,6 +168,7 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         configured: (TranslationProvider<*>) -> Boolean,
         selectEngine: (TranslationProvider<*>) -> Unit,
         selectMode: (Boolean) -> Unit,
+        showOriginal: (() -> Unit)?,
     ) {
         popup?.dismiss()
         popup = PopupMenu(context, options, Gravity.END).apply {
@@ -169,6 +205,14 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
                     }
                 }
                 setGroupCheckable(2, true, true)
+                if (showOriginal != null) {
+                    add(3, Menu.NONE, Menu.NONE, strings[R.string.translation_show_original]).apply {
+                        setOnMenuItemClickListener {
+                            showOriginal()
+                            true
+                        }
+                    }
+                }
             }
             setOnDismissListener { if (popup === it) popup = null }
             show()
@@ -188,11 +232,27 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         options.isEnabled = false
     }
 
-    fun failure(error: TranslationFailure) =
-        show(error.description(strings), strings[R.string.translation_retry], errorColors)
+    fun progress(done: Int, total: Int) {
+        if (total <= 1) return
+        options.visibility = INVISIBLE
+        with(counter) {
+            text = strings.getString(R.string.translation_progress, done, total)
+            visibility = VISIBLE
+        }
+    }
+
+    fun failure(error: TranslationFailure, partial: Boolean = false) {
+        val detail = error.description(strings)
+        val message = if (partial) strings.getString(R.string.translation_partial, detail) else detail
+        show(message, strings[R.string.translation_retry], errorColors)
+    }
 
     private fun show(title: String, button: String, labelColors: ColorStateList = normalColors) {
-        options.isEnabled = true
+        counter.visibility = GONE
+        with(options) {
+            visibility = VISIBLE
+            isEnabled = true
+        }
         targetPicker.button.isEnabled = true
         with(label) {
             setTextColor(labelColors)

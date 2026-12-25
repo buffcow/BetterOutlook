@@ -4,10 +4,13 @@ import android.content.SharedPreferences
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
+import java.io.IOException
+import javax.net.ssl.SSLException
 
 /**
  * Translates ordered message segments using one immutable provider configuration.
- * Decrypted credentials and intermediate results live only for the duration of a worker request.
+ * Decrypted credentials live only for the duration of a worker request. Intermediate results
+ * can survive a retry in the active message, independently of the encrypted paragraph cache.
  *
  * @author qingyu
  * Email: 42611305+buffcow@users.noreply.github.com
@@ -15,11 +18,11 @@ import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailu
  */
 internal abstract class TranslationEngine(
     val provider: TranslationProvider<*>,
-    private val maxSegments: Int = Int.MAX_VALUE,
-    private val maxCharacters: Int = Int.MAX_VALUE,
+    val maxSegments: Int,
+    val maxCharacters: Int,
 ) {
     init {
-        require(maxSegments > 0 && maxCharacters > 0) { "Translation batch limits must be positive" }
+        require(maxSegments > 0 && maxCharacters >= 2) { "Invalid translation batch limits" }
     }
 
     /** Stages provider-specific settings without changing other providers or committing the editor. */
@@ -33,35 +36,48 @@ internal abstract class TranslationEngine(
 
     /**
      * Processes [texts] in order on the worker that owns [task], using the same resolved
-     * [target] for every batch. A single long segment stays intact so every returned item
+     * [target] for every batch. A single long segment is reassembled so every returned item
      * still corresponds to exactly one original node.
-     * No partial result is published if a batch fails, is cancelled or exceeds the output limit.
+     * No partial result is published if a batch fails, is canceled or exceeds the output limit.
      */
-    fun translate(task: TranslationClient.Task, texts: List<String>, target: TranslationLanguage): List<String> {
-        task.ensureActive()
-        val headers = requestHeaders()
-        val translated = ArrayList<String>(texts.size)
-        var outputSize = 0
-        while (translated.size < texts.size) {
+    fun translate(task: TranslationClient.Task, texts: List<String>, target: TranslationLanguage): List<String> =
+        TranslationWork(this, target, texts.map { listOf(it) }).run(task, null) { _, _, _ -> }
+            .map { requireNotNull(it).single() }
+
+    /** Created per worker so a cache hit never needs credentials and a retry never retains them. */
+    inner class BatchSender(private val task: TranslationClient.Task, private val target: TranslationLanguage) {
+        private val headers by lazy(LazyThreadSafetyMode.NONE) { requestHeaders() }
+
+        fun send(texts: List<String>, offset: Int): List<String> {
+            require(texts.size in 1..maxSegments && texts.sumOf { it.length } <= maxCharacters)
             task.ensureActive()
-            val start = translated.size
-            var end = start
-            var length = 0
-            while (end < texts.size && end - start < maxSegments) {
-                val next = texts[end].length
-                if (end > start && length + next > maxCharacters) break
-                length += next
-                end++
+            val result = try {
+                translateBatch(task, headers, texts, offset, target)
+            } catch (error: Exception) {
+                val delay = retryDelay(error) ?: throw error
+                task.delayRetry(delay)
+                translateBatch(task, headers, texts, offset, target)
             }
-            val result = translateBatch(task, headers, texts.subList(start, end), start, target)
-            if (result.size != end - start) throw TranslationFailure.invalid()
-            for (value in result) {
-                task.ensureActive()
-                outputSize = checkedOutputSize(outputSize, value)
-                translated.add(value)
-            }
+            task.ensureActive()
+            if (result.size != texts.size) throw TranslationFailure.invalid()
+            result.fold(0, ::checkedOutputSize)
+            return result
         }
-        return translated
+
+        // One retry only. Do not guess a quota reset time or shorten a long server delay.
+        private fun retryDelay(error: Exception): Long? = when (error) {
+            is SSLException -> null
+            is IOException -> 750L
+            is TranslationFailure -> with(error) {
+                when (status) {
+                    429 -> retryAfterMillis
+                    408, 500, 502, 503, 504 -> retryAfterMillis ?: 750L
+                    else -> null
+                }?.takeIf { it <= 10_000L }
+            }
+
+            else -> null
+        }
     }
 
     /** Builds authentication headers once per translation. The default sends no credentials. */
@@ -69,7 +85,7 @@ internal abstract class TranslationEngine(
 
     /**
      * Translates one batch using [task] for cancellable I/O. [offset] is the first segment's
-     * index in the full message. Implementations must return the translations in input order.
+     * index in this request sequence. Implementations must return the translations in input order.
      */
     protected abstract fun translateBatch(
         task: TranslationClient.Task,
@@ -80,7 +96,7 @@ internal abstract class TranslationEngine(
     ): List<String>
 
     companion object {
-        private const val MAX_OUTPUT_CHARS = 160_000
+        private const val MAX_OUTPUT_CHARS = 400_000
 
         /** Applies the same per-segment and total output limits to fresh and cached results. */
         fun checkedOutputSize(previous: Int, text: String): Int {

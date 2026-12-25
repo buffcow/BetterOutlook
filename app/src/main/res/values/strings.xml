@@ -30,7 +30,7 @@
     <string name="translation_show_bar_early">Show translation bar early</string>
     <string name="translation_show_bar_early_summary">Show the bar as soon as the text is visible, even while images are loading.</string>
     <string name="translation_cache">Cache translations</string>
-    <string name="translation_cache_summary">Keep encrypted translations on this device for up to 7 days to avoid repeat requests.</string>
+    <string name="translation_cache_summary">Reuse encrypted paragraph translations on this device within the same account for up to 7 days.</string>
     <string name="translation_clear_cache">Clear translation cache</string>
     <string name="translation_clearing_cache">Clearing translation cache…</string>
     <string name="translation_cache_cleared">Translation cache cleared for all accounts.</string>
@@ -72,6 +72,9 @@
     <string name="translation_only">Translation only</string>
     <string name="translation_bilingual">Bilingual</string>
     <string name="translation_loading">Translating…</string>
+    <string name="translation_progress">%1$d/%2$d</string>
+    <string name="translation_partial">Partially translated. %1$s</string>
+    <string name="translation_changed">Message changed. Retry to translate new text.</string>
     <string name="translation_cancel">Cancel</string>
     <string name="translation_retry">Retry</string>
 

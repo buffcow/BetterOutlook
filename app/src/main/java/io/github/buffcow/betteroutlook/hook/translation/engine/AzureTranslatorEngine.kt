@@ -19,7 +19,7 @@ import java.net.URL
 internal class AzureTranslatorEngine private constructor(
     val region: String,
     private val encrypted: String,
-) : MicrosoftTranslationEngine(Companion, Companion::endpoint) {
+) : MicrosoftTranslationEngine(Companion, Companion::endpoint, maxSegments = 512, maxCharacters = 40_000) {
     override fun cacheParameters(target: TranslationLanguage) = super.cacheParameters(target) + listOf(region, encrypted)
 
     override fun requestHeaders() = buildMap {
@@ -27,7 +27,7 @@ internal class AzureTranslatorEngine private constructor(
         if (region.isNotEmpty()) put("Ocp-Apim-Subscription-Region", region)
     }
 
-    // The document limits (512 segments, 40k characters) fit a single v3 request.
+    // The former document limits (512 segments, 40k characters) fit a single v3 request.
     override fun encode(texts: List<String>) = JSONArray().apply {
         texts.forEach { put(JSONObject().put("Text", it)) }
     }

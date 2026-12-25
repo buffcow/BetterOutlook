@@ -18,6 +18,8 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
 import kotlin.concurrent.thread
@@ -26,6 +28,18 @@ internal class TranslationFailure(
     @param:StringRes private val messageId: Int,
     private vararg val args: Any,
 ) : Exception() {
+    var status: Int? = null
+        private set
+    var retryAfterMillis: Long? = null
+        private set
+    val oversized get() = status == 413 || messageId == R.string.translation_error_truncated
+    val invalidResponse get() = messageId == R.string.translation_error_response
+
+    fun withResponse(code: Int, delay: Long?) = apply {
+        status = code
+        retryAfterMillis = delay
+    }
+
     fun description(strings: ModuleResources) = strings.getString(messageId, *args)
 
     companion object {
@@ -75,6 +89,8 @@ internal class TranslationClient {
     }
 
     class Task {
+        private val cancellation = CountDownLatch(1)
+
         @Volatile
         var cancelled = false
             private set
@@ -84,7 +100,14 @@ internal class TranslationClient {
 
         fun cancel() {
             cancelled = true
+            cancellation.countDown()
             runCatching { connection?.disconnect() }
+        }
+
+        /** Wait on the worker only. A canceled view must never start the next attempt. */
+        fun delayRetry(millis: Long) {
+            cancellation.await(millis, TimeUnit.MILLISECONDS)
+            ensureActive()
         }
 
         fun ensureActive() {
@@ -121,7 +144,14 @@ internal class TranslationClient {
                         }
                     }
                     val code = responseCode
-                    if (code !in 200..299) throw httpError(code)
+                    if (code !in 200..299) {
+                        val delay = getHeaderField("Retry-After")?.trim()?.let { header ->
+                            header.toLongOrNull()?.takeIf { it >= 0 }?.let(TimeUnit.SECONDS::toMillis)
+                                ?: getHeaderFieldDate("Retry-After", -1L).takeIf { it >= 0 }
+                                    ?.let { (it - System.currentTimeMillis()).coerceAtLeast(0L) }
+                        }
+                        throw httpError(code).withResponse(code, delay)
+                    }
                     // Catalogs can include descriptions and pricing for every model.
                     val maxChars = if (payload == null) 4_000_000 else 512_000
                     val data = StringBuilder()

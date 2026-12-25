@@ -17,6 +17,7 @@ original APK untouched.
 | **Prefer Mark as Read**        | Shows **Mark as Read** when you select both read and unread messages in a mail list or search results.                 |        101         |
 | **Fix message scrolling**      | Lets the header and translation bar scroll out of view and restores momentum when swiping through long messages.       |        101         |
 | **Message translation**        | Translate messages with Microsoft Translator, Microsoft Azure or a custom AI provider. Switch engines in a message.    |        101         |
+| **Long and formatted mail**    | Translate in batches, preview completed paragraphs and retry missing text while keeping links and table cells intact.  |        101         |
 | **Target language**            | Follow Outlook’s language, choose a fixed language for all accounts or change it for one message.                      |        101         |
 | **Detect message language**    | Use Android’s text classifier to identify the language of a message from a sample of its body.                         |        101         |
 | **Hide the translation bar**   | Hide the bar when the message language matches the target. Simplified and Traditional Chinese count as different.      |        101         |
@@ -64,18 +65,29 @@ to start. You can cancel or retry a request. Use **…** to switch between **Tra
 or pick another engine. Changing the language or engine restores the original and waits for another tap on **Translate**. Tap
 **Show original** to remove the translation.
 
+The bar shows batch progress for long messages. Completed paragraphs appear as they become available. If a request
+fails or the body changes, tap **Retry** to translate missing text, or use **… → Show original** to remove a partial
+translation. Retry keeps completed fragments in the open message even when disk caching is off. Switching the target
+or engine discards that work. Newly revealed text is never submitted automatically.
+
+The limit is 100,000 UTF-16 code units across 2,048 translatable text nodes. Long nodes are split and reassembled.
+Inline formatting and links share paragraph context where possible. If the provider changes the boundary markers,
+BetterOutlook translates those fragments separately. Visible quotes, plain preformatted text and button labels can
+be included. Hidden text and marked code blocks are skipped.
+
 **Cache translations** is on by default. After showing the original or reopening a message, tap **Translate** again.
-If the account, message, extracted text, target language and engine configuration match, BetterOutlook reuses the
-translation without contacting the provider. **Test connection** always contacts the provider.
+Identical paragraphs can be reused across messages in the same account with the same target language and engine
+configuration. **Test connection** always contacts the provider.
 
 BetterOutlook encrypts translations in Outlook’s private cache. Entries expire after 7 days. The cache holds up to
-200 entries or 10 MiB, whichever limit comes first. Android may remove them sooner. Turn off **Cache translations**
+200 files or 10 MiB, whichever limit comes first. Android may remove them sooner. Turn off **Cache translations**
 to stop reading and writing entries immediately. **Clear translation cache** removes cached translations
 for all accounts without changing engine settings.
 
 Only translate mail you can share with your provider. A new translation sends body text, which may include quotes or
 signatures. The module skips attachments, truncated messages, interactive cards and messages Outlook prevents you from copying.
-Long messages may use multiple requests. Custom AI and Azure may charge for tests and translations.
+Long messages may use multiple requests. Transient errors can trigger one automatic retry per batch. Oversized requests
+or truncated model responses can trigger smaller batches. Custom AI and Azure may charge for tests, retries and translations.
 Cancelling cannot recall text already sent.
 
 ## Compatibility

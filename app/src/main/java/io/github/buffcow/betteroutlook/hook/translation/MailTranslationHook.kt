@@ -2,6 +2,7 @@ package io.github.buffcow.betteroutlook.hook.translation
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.webkit.WebView
@@ -15,6 +16,7 @@ import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings.TranslationChange
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
+import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationWork
 import io.github.buffcow.betteroutlook.hook.translation.language.SystemLanguageDetector
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
@@ -51,6 +53,12 @@ internal class MailTranslationHook(
     private var stopped = false
 
     private data class Message(val account: Any, val id: Any, val run: String)
+
+    private class Outcome(
+        val work: TranslationWork,
+        val values: TranslationScript.Values?,
+        val failure: TranslationFailure?,
+    )
 
     private enum class BarState { UNBOUND, CHECKING, HIDDEN, SHOWN }
 
@@ -220,7 +228,11 @@ internal class MailTranslationHook(
         private var pendingMode: Boolean? = null
 
         // Keep only the current result so changing the layout never submits mail again.
-        private var translations: List<String>? = null
+        private var translations: TranslationScript.Values? = null
+        private var work: TranslationWork? = null
+        private var failed: TranslationFailure? = null
+        private var changed = false
+        private var pendingFinish: (() -> Unit)? = null
         private var busy = false
         private var pendingLayout = false
         private var bindRetries = 0
@@ -371,7 +383,12 @@ internal class MailTranslationHook(
         private fun current(): Boolean = sessions[view] === this && settings.translationEnabled &&
                 view.isAttachedToWindow && bodyOf(view) === body && renderer.current(view) == message
 
-        private fun updateBar() = bar.display(engine.provider, target, translations != null)
+        private fun updateBar() {
+            if (request != null) return
+            val error = failed ?: if (changed) TranslationFailure(R.string.translation_changed) else null
+            if (error == null) bar.display(engine.provider, target, translations != null)
+            else bar.failure(error, translations != null && failed != null)
+        }
 
         fun onRenderPass() {
             if (busy) {
@@ -402,6 +419,9 @@ internal class MailTranslationHook(
         }
 
         private fun resetTranslation() {
+            work = null
+            failed = null
+            changed = false
             if (translations == null) updateBar() else display(null)
         }
 
@@ -418,6 +438,9 @@ internal class MailTranslationHook(
                     }
                 },
                 selectMode = { showBoth -> changeOption { updateMode(showBoth) } },
+                showOriginal = if (translations != null && (failed != null || changed)) {
+                    { changeOption { resetTranslation() } }
+                } else null,
             )
         }
 
@@ -439,50 +462,92 @@ internal class MailTranslationHook(
         }
 
         private fun toggle() {
-            if (busy) return
             request?.let {
                 it.cancel()
                 request = null
-                updateBar()
+                if (busy) pendingFinish = ::resetTranslation else resetTranslation()
                 return
             }
+            if (busy) return
             if (!current()) {
                 schedule(view)
                 return
             }
-            if (translations != null) {
-                display(null)
-                return
+            when {
+                translations == null -> startTranslation()
+                failed == null && !changed -> resetTranslation()
+                // Measure the restored body before retrying, even if the new extraction fails.
+                else -> display(null) { startTranslation() }
             }
+        }
+
+        private fun startTranslation() {
             val selected = engine
             val language = target
             val cache = if (settings.cacheTranslations) {
-                with(message) { TranslationCache(view.context.applicationContext, account, id, selected, language) }
+                TranslationCache(view.context.applicationContext, message.account, selected, language)
             } else null
             bar.loading()
             evaluate(script.extract()) { value ->
                 if (value == "-1") return@evaluate rebind()
+                failed = null
+                changed = false
                 if (value == "-2") {
                     bar.failure(TranslationFailure(R.string.translation_error_too_long))
                     return@evaluate
                 }
-                val texts = runCatching {
-                    val array = JSONArray(value)
-                    List(array.length()) { array.getString(it) }
-                }.getOrNull()
-                if (texts.isNullOrEmpty()) {
-                    bar.failure(TranslationFailure(R.string.translation_error_empty))
-                    return@evaluate
-                }
+                val previous = work
                 request = settings.translationClient.submit({
-                    cache?.translate(this, texts) ?: selected.translate(this, texts, language)
-                }) { result ->
-                    request = null
-                    runAction {
-                        if (!current()) schedule(view)
-                        else display(result.getOrThrow())
+                    ensureActive()
+                    val paragraphs = JSONArray(value).run {
+                        List(length()) { index ->
+                            getJSONArray(index).run { List(length()) { getString(it) } }
+                        }
                     }
+                    if (paragraphs.isEmpty()) throw TranslationFailure(R.string.translation_error_empty)
+                    val plan = previous?.takeIf { it.sources == paragraphs }
+                        ?: TranslationWork(selected, language, paragraphs).apply {
+                            if (previous != null) resume(previous)
+                        }
+                    var lastPreview = 0L
+                    val task = this
+                    val outcome = runCatching {
+                        plan.run(task, cache) { done, total, snapshot ->
+                            val now = SystemClock.uptimeMillis()
+                            val preview = snapshot?.takeIf { done < total && now - lastPreview >= 500L }
+                                ?.let { TranslationScript.Values(it) }
+                            if (preview != null) lastPreview = now
+                            main.post { progress(task, done, total, preview) }
+                        }
+                    }
+                    ensureActive()
+                    val rows = outcome.getOrNull() ?: plan.snapshot()
+                    val values = if (rows.any { it != null }) TranslationScript.Values(rows) else null
+                    Outcome(plan, values, outcome.exceptionOrNull()?.let(TranslationClient::failure))
+                }) { result ->
+                    val finish = {
+                        request = null
+                        runAction {
+                            if (!current()) return@runAction schedule(view)
+                            with(result.getOrThrow()) {
+                                this@Session.work = work
+                                failed = failure
+                                if (values != null) display(values) else updateBar()
+                            }
+                        }
+                    }
+                    // A preview may still be measuring in WebView when the last response arrives.
+                    if (busy) pendingFinish = finish else finish()
                 }
+            }
+        }
+
+        private fun progress(task: TranslationClient.Task, done: Int, total: Int, preview: TranslationScript.Values?) {
+            if (request !== task || task.cancelled) return
+            runAction {
+                if (!current()) return@runAction rebind()
+                bar.progress(done, total)
+                if (!busy && preview != null) display(preview)
             }
         }
 
@@ -491,8 +556,8 @@ internal class MailTranslationHook(
             schedule(view)
         }
 
-        private fun display(texts: List<String>?) {
-            if (texts != null && translations == null) {
+        private fun display(texts: TranslationScript.Values?, after: () -> Unit = {}) {
+            if (texts != null && translations == null && originalHeight == 0) {
                 originalHeight = with(view) { layoutParams?.height?.takeIf { it > 0 } ?: height }
             }
             updateLayout(script.display(texts, target, bilingual, renderer.visible(view))) {
@@ -504,15 +569,21 @@ internal class MailTranslationHook(
                 } else {
                     watchLayout()
                 }
+                after()
             }
         }
 
         private fun updateLayout(source: String, applied: () -> Unit = {}) {
             evaluate(source) { result ->
-                val height = result.toIntOrNull() ?: 0
+                if (result == "-1") return@evaluate rebind()
+                val layout = JSONArray(result)
+                val height = layout.getInt(0)
                 if (height <= 0) return@evaluate rebind()
+                val wasChanged = changed
+                changed = layout.getBoolean(1)
                 // Images may have loaded since the original height was recorded.
                 renderer.resize(view, height)
+                if (wasChanged != changed) updateBar()
                 applied()
             }
         }
@@ -525,6 +596,12 @@ internal class MailTranslationHook(
                     runCatching {
                         if (current()) {
                             done(result)
+                            if (!busy && sessions[view] === this) {
+                                pendingFinish?.let {
+                                    pendingFinish = null
+                                    it()
+                                }
+                            }
                             if (!busy && sessions[view] === this) {
                                 pendingMode?.let {
                                     pendingMode = null
@@ -567,6 +644,8 @@ internal class MailTranslationHook(
             cancelDetection()
             request?.cancel()
             request = null
+            pendingFinish = null
+            work = null
             translations = null
             if (barState == BarState.SHOWN) with(bar) {
                 dispose()

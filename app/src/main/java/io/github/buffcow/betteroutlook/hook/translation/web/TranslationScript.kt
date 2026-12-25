@@ -37,8 +37,13 @@ internal class TranslationScript {
         if (!root) return -1;
         if (!root.textContent.trim()) return 0;
         document[key] = {
-            token, root, edits: [], layers: [], paint: null, unguard: null, painted: false,
+            token, root, edits: [], layers: [], sources: [], paint: null, unguard: null, painted: false,
+            observer: null, frame: 0, changed: false, pending: [], bilingual: null,
             clearDisplay() {
+                this.observer?.disconnect();
+                cancelAnimationFrame(this.frame);
+                this.frame = 0;
+                this.pending.length = 0;
                 this.painted = false;
                 // A bilingual layer may itself be the last child of the root.
                 for (const layer of this.layers) layer.remove();
@@ -54,6 +59,9 @@ internal class TranslationScript {
                 if (this.unguard) this.unguard();
                 this.clearDisplay();
                 this.edits.length = 0;
+                this.sources.length = 0;
+                this.observer = null;
+                this.changed = false;
                 this.paint = null;
                 this.collect = null;
             },
@@ -93,7 +101,8 @@ internal class TranslationScript {
         let node;
         while (sample.length < limit && visited++ < 2048 && (node = walker.nextNode())) {
             const text = node.data.slice(0, limit).trim();
-            if (!translatable(node, text) || node.parentElement.closest('.gmail_signature,#Signature')) continue;
+            if (!translatable(node, text) || node.parentElement.closest(
+                '.gmail_signature,#Signature,blockquote,.gmail_quote,#divRplyFwdMsg')) continue;
             const part = text.replace(/(?:https?:\/\/|mailto:)\S+|(?:^|\s)[^\s@]+@\S+/gi, ' ')
                 .replace(/\s+/g, ' ').trim();
             if (!part) continue;
@@ -110,75 +119,156 @@ internal class TranslationScript {
         if (root !== state.root) return -1;
         state.restore();
         $MESSAGE_TEXT
-        state.collect = root => {
-            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-            const nodes = [];
+        // Group inline fragments and links on one line. Keep local punctuation, numbers
+        // and URLs in the translated line without adding them to the network payload.
+        const blocks = 'p,div,li,td,th,h1,h2,h3,h4,h5,h6,section,article,header,footer,dt,dd,figcaption,' +
+            'blockquote,pre,button,caption,summary,address,aside,main';
+        state.collect = (root, partial = false) => {
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+            const groups = [];
+            let group = null;
             let size = 0;
+            let count = 0;
             let node;
             while ((node = walker.nextNode())) {
+                if (node.nodeType === Node.ELEMENT_NODE) {
+                    if (node.matches(blocks + ',br,hr,table,img,code')) group = null;
+                    continue;
+                }
                 const original = node.data;
-                const text = original.trim();
-                if (!translatable(node, text)) continue;
-                size += text.length;
-                if (size > 40000 || nodes.length >= 512 || text.length > 6000) return null;
-                nodes.push([node, original]);
+                if (!original || !visible(node)) continue;
+                const nearest = node.parentElement.closest(blocks);
+                const block = nearest && root.contains(nearest) ? nearest : root;
+                if (!group || group.block !== block) group = {block, parts: [], texts: []};
+                const text = content(original);
+                if (/\p{L}/u.test(text)) {
+                    size += text.length;
+                    if (size > 100000 || ++count > 2048) {
+                        if (!partial) return null;
+                        // A reply expanded during translation. Keep only complete, bounded groups.
+                        if (group.texts.length) groups.pop();
+                        state.changed = true;
+                        break;
+                    }
+                    if (!group.texts.length) groups.push(group);
+                    group.parts.push([node, original, group.texts.length, text]);
+                    group.texts.push(text);
+                } else {
+                    group.parts.push([node, original, -1]);
+                }
+                if (original.trim()) group.anchor = node;
             }
-            return nodes;
+            return groups;
         };
-        const edits = state.collect(root);
-        if (!edits) return -2;
-        state.edits = edits;
-        return edits.map(([, original]) => original.trim());
+        const groups = state.collect(root);
+        if (!groups) return -2;
+        state.sources = groups.map(group => JSON.stringify(group.texts));
+        return groups.map(group => group.texts);
     """
     )
 
     // Only serialized JSON strings enter the script. No HTML parsing, link rewrites or JS interface.
-    fun display(translations: List<String>?, target: TranslationLanguage, bilingual: Boolean, early: Boolean) = script(
+    class Values(rows: List<List<String>?>) {
+        // Serialize on the translation worker once, including null slots for incomplete paragraphs.
+        val json = JSONArray(rows).toString()
+    }
+
+    fun display(translations: Values?, target: TranslationLanguage, bilingual: Boolean, early: Boolean) = script(
         """
         $CHECK_DOCUMENT
-        const values = ${translations?.let { JSONArray(it).toString() } ?: "null"};
+        const values = ${translations?.json ?: "null"};
         if (values === null) {
             state.restore();
             state.root = root;
-            return state.measure(root);
+            return [state.measure(root), false];
         }
-        $VISIBLE_TEXT
         const translationSpan = () => {
             const span = document.createElement('span');
             span.lang = ${JSONObject.quote(target.tag)};
             span.dir = 'auto';
             return span;
         };
-        state.paint = root => {
-            state.clearDisplay();
-            // If Outlook rebuilt the DOM, only reuse a result for the same ordered source text.
-            const edits = state.collect(root);
-            if (!edits || edits.length !== values.length || edits.length !== state.edits.length ||
-                edits.some(([, s], i) => s.trim() !== state.edits[i][1].trim())) return false;
-            state.edits = edits;
-            state.root = root;
+        const bySource = new Map();
+        state.sources.forEach((key, index) => bySource.set(key, values[index]));
+        // Previews only add results. Keep earlier wrappers and layers in place while the
+        // document is untouched. A mutation, a new root or a mode change needs a fresh match.
+        const append = state.painted && root === state.root && state.bilingual === $bilingual &&
+            !state.frame && !state.observer?.takeRecords().length;
+        state.observer?.disconnect();
+        state.observer = new MutationObserver(() => {
+            cancelAnimationFrame(state.frame);
+            state.frame = requestAnimationFrame(() => {
+                if (document[key] === state && state.painted && state.root.isConnected) state.paint(state.root);
+            });
+        });
+        state.paint = (root, incremental = false) => {
+            let groups;
+            if (incremental) {
+                state.observer.disconnect();
+                groups = state.pending;
+            } else {
+                state.clearDisplay();
+                state.edits = [];
+                state.root = root;
+                state.changed = false;
+                // If Outlook rebuilt the DOM, only reuse a result for the same ordered source text.
+                groups = state.collect(root, true);
+            }
+            state.pending = [];
+            state.bilingual = $bilingual;
+            const edits = [];
+            const lines = [];
+            for (const group of groups) {
+                const source = JSON.stringify(group.texts);
+                if (!bySource.has(source)) {
+                    state.changed = true;
+                    continue;
+                }
+                const row = bySource.get(source);
+                if (!row) {
+                    state.pending.push(group);
+                    continue;
+                }
+                if (row.length !== group.texts.length) return false;
+                const parts = [];
+                for (const [node, original, index, text] of group.parts) {
+                    if (index < 0) {
+                        parts.push(original);
+                        continue;
+                    }
+                    const start = original.lastIndexOf(text);
+                    const replacement = original.slice(0, start) + row[index] + original.slice(start + text.length);
+                    edits.push([node, original, replacement]);
+                    parts.push(replacement);
+                }
+                lines.push({block: group.block, anchor: group.anchor, parts});
+            }
+            state.edits.push(...edits);
             if ($bilingual) {
+                for (const edit of edits) edit.length = 2;
                 $BILINGUAL
             } else {
-                state.edits.forEach((edit, index) => {
-                    const [node, original] = edit;
+                edits.forEach(edit => {
+                    const [node] = edit;
                     // Keep language and direction local to the translation, even inside a link.
                     const wrapper = translationSpan();
+                    wrapper.style.overflowWrap = 'anywhere';
                     node.replaceWith(wrapper);
                     wrapper.appendChild(node);
                     edit[3] = wrapper;
-                    edit[2] = original.replace(original.trim(), () => values[index]);
                     node.data = edit[2];
                 });
             }
             state.painted = true;
+            state.observer.observe(root, {subtree:true, childList:true, characterData:true,
+                attributes:true, attributeFilter:['hidden','aria-hidden','open','class','style']});
             return true;
         };
-        if (!state.paint(root)) return -1;
+        if (!state.paint(root, append)) return -1;
         if ($early && !state.unguard) {
             $ORIGINAL_SNAPSHOT
         }
-        return state.measure(root);
+        return [state.measure(root), state.changed];
     """)
 
     fun refresh(early: Boolean) = script(
@@ -187,13 +277,13 @@ internal class TranslationScript {
         if (!state.paint) return -1;
         if (!$early && state.unguard) state.unguard();
         // Ordinary image reflow only needs a measurement. Leave intact bilingual layers alone.
-        const intact = state.painted && root === state.root &&
+        const intact = state.painted && !state.frame && root === state.root &&
             state.edits.every(([node, original, replacement, wrapper]) =>
                 (!wrapper || node.parentNode === wrapper) &&
                 root.contains(node) && node.data === (replacement ?? original)) &&
             state.layers.every(layer => root.contains(layer));
         if (!intact && !state.paint(root)) return -1;
-        return state.measure(root);
+        return [state.measure(root), state.changed];
     """)
 
     private companion object {
@@ -228,8 +318,9 @@ internal class TranslationScript {
         const val VISIBLE_TEXT = """
             const visible = node => {
                 const parent = node.parentElement;
-                if (!parent || parent.closest('style,script,noscript,template,svg,code,pre,textarea,select,' +
-                    'button,blockquote,.gmail_quote,#divRplyFwdMsg,[hidden],[aria-hidden="true"],[contenteditable]')) return false;
+                if (!parent || parent.isContentEditable || parent.closest(
+                    'style,script,noscript,template,svg,code,kbd,samp,textarea,select,pre[class*="language-"],' +
+                    '[hidden],[aria-hidden="true"],[translate="no"],.notranslate')) return false;
                 if (!parent.getClientRects().length || getComputedStyle(parent).visibility !== 'visible') return false;
                 return !parent.checkVisibility || parent.checkVisibility({checkOpacity:true, checkVisibilityCSS:true});
             };
@@ -237,53 +328,27 @@ internal class TranslationScript {
 
         const val MESSAGE_TEXT = """
             $VISIBLE_TEXT
-            const translatable = (node, text) =>
-                /\p{L}/u.test(text) && !/^(?:https?:\/\/|mailto:|[^\s@]+@)/i.test(text) && visible(node);
+            const content = raw => raw.trim().replace(/^(?:(?:https?:\/\/|mailto:)\S+|[^\s@]+@\S+)(?:\s+|$)/i, '');
+            const translatable = (node, text) => /\p{L}/u.test(content(text)) && visible(node);
         """
 
         const val BILINGUAL = """
-            // Group inline fragments and links on one line. Keep local punctuation, numbers
-            // and URLs in the translated line without adding them to the network payload.
-            const blocks = 'p,div,li,td,th,h1,h2,h3,h4,h5,h6,section,article,header,footer,dt,dd,figcaption';
-            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-            const replacements = new Map(state.edits.map(([node], i) => [node, values[i]]));
-            const groups = [];
-            let group = null;
-            let node;
-            while ((node = walker.nextNode())) {
-                if (node.nodeType === Node.ELEMENT_NODE) {
-                    if (node.matches(blocks + ',br,hr')) group = null;
-                    continue;
-                }
-                if (!node.data || !visible(node)) continue;
-                const nearest = node.parentElement.closest(blocks);
-                const block = nearest && root.contains(nearest) ? nearest : root;
-                if (!group || group.block !== block) {
-                    group = {block, parts: [], translated: false};
-                }
-                if (replacements.has(node)) {
-                    if (!group.translated) groups.push(group);
-                    group.translated = true;
-                    group.parts.push(node.data.replace(node.data.trim(), () => replacements.get(node)));
-                } else {
-                    group.parts.push(node.data);
-                }
-                if (node.data.trim()) group.anchor = node;
-            }
             // Insert only after traversal so the walker never visits our own output.
             // Several fragments may share a link. Insert from the end to preserve their order.
-            for (const line of groups.reverse()) {
+            for (const line of lines.reverse()) {
                 let anchor = line.anchor;
                 while (anchor.parentElement !== line.block && !anchor.parentElement.querySelector('br,hr')) {
                     anchor = anchor.parentElement;
                 }
                 const link = anchor.parentElement.closest('a');
-                if (link && link !== root && root.contains(link)) anchor = link;
+                if (link && link !== root && line.block.contains(link)) anchor = link;
+                if (line.block.matches('button') && line.block !== root) anchor = line.block;
                 if (anchor.nextSibling && anchor.nextSibling.nodeName === 'BR') anchor = anchor.nextSibling;
                 const layer = translationSpan();
                 layer.textContent = line.parts.join('').trim();
                 layer.style.cssText = 'display:block;margin:4px 0 8px;padding-inline-start:8px;' +
-                    'border-inline-start:2px solid #479ef5;color:inherit;line-height:1.5;white-space:normal;overflow-wrap:anywhere';
+                    'border-inline-start:2px solid #479ef5;color:inherit;line-height:1.5;overflow-wrap:anywhere';
+                layer.style.whiteSpace = line.block.closest('pre') ? 'pre-wrap' : 'normal';
                 state.layers.push(layer);
                 anchor.parentNode.insertBefore(layer, anchor.nextSibling);
             }
