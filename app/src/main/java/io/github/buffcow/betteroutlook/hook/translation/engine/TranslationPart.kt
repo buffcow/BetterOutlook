@@ -25,7 +25,7 @@ internal class TranslationPart(val text: String, private val separator: String =
     fun subdivide(limit: Int): Boolean {
         if (text.length <= limit) return false
         val parts = mutableListOf<TranslationPart>()
-        val boundaries = BreakIterator.getCharacterInstance(Locale.ROOT).apply { text = text }
+        val boundaries = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(this@TranslationPart.text) }
         var start = 0
         while (text.length - start > limit) {
             val end = boundary(start, start + limit, boundaries)

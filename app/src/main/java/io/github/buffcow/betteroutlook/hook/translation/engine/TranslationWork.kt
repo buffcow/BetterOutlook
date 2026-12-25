@@ -1,6 +1,8 @@
 package io.github.buffcow.betteroutlook.hook.translation.engine
 
+import android.os.SystemClock
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
+import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationBatches.Event
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
@@ -28,6 +30,24 @@ internal class TranslationWork(
 
     fun snapshot(): List<List<String>?> = sources.map { completed[it] }
 
+    // A stream can still fail after delivering valid entries. Preview them without mutating
+    // parts, triggering marker fallback or publishing anything to the encrypted cache.
+    private fun preview(drafts: Map<TranslationPart, String>): List<List<String>?>? {
+        if (drafts.isEmpty()) return snapshot()
+        val provisional = mutableMapOf<List<String>, List<String>>()
+        var size = outputSize
+        for ((source, paragraph) in paragraphs) {
+            if (source in completed) continue
+            val values = paragraph.preview(drafts) ?: continue
+            repeat(occurrences.getValue(source)) {
+                size = values.fold(size, TranslationEngine::checkedOutputSize)
+            }
+            provisional[source] = values
+        }
+        if (completed.isEmpty() && provisional.isEmpty()) return null
+        return sources.map { completed[it] ?: provisional[it] }
+    }
+
     /** A changed DOM can still reuse exact paragraphs from this session without disk access. */
     fun resume(previous: TranslationWork) {
         require(previous.engine === engine && previous.target == target)
@@ -47,28 +67,42 @@ internal class TranslationWork(
     fun run(
         task: TranslationClient.Task,
         cache: TranslationCache?,
+        rollback: (List<List<String>?>) -> Unit = {},
         progress: (Int, Int, List<List<String>?>?) -> Unit,
     ): List<List<String>?> {
         task.ensureActive()
         cache?.read(paragraphs.keys - completed.keys)?.forEach { (source, values) -> accept(source, values) }
         val fresh = mutableMapOf<List<String>, List<String>>()
-        val sender = engine.BatchSender(task, target)
-        val queue = ArrayDeque<List<TranslationPart>>()
-        enqueue(queue, buildList {
+        val queue = initialBatches(buildList {
             for ((source, paragraph) in paragraphs) if (source !in completed) paragraph.pending(this)
         })
         var done = 0
-        var offset = 0
+        val drafts = mutableMapOf<TranslationPart, String>()
+        var lastDraft = 0L
         var failure: TranslationFailure? = null
         var subdivisions = 0
         if (queue.isNotEmpty()) progress(0, queue.size, if (completed.isEmpty()) null else snapshot())
+        val requests = TranslationBatches(engine, task, target)
         try {
-            while (queue.isNotEmpty()) {
+            while (queue.isNotEmpty() || requests.active > 0) {
+                val event = requests.next(queue)
                 task.ensureActive()
-                val batch = queue.removeFirst()
+                if (event is Event.Preview) {
+                    drafts[event.part] = event.value
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastDraft >= 250L) {
+                        preview(drafts)?.let {
+                            progress(done, done + queue.size + requests.active, it)
+                            lastDraft = now
+                        }
+                    }
+                    continue
+                }
+                check(event is Event.Finished)
+                val batch = event.batch
                 val before = completed.size
                 try {
-                    val values = sender.send(batch.map { it.text }, offset)
+                    val values = event.result.getOrThrow()
                     // Bound unfinished fragments too, including a single very long paragraph.
                     retainedSize = values.fold(retainedSize, TranslationEngine::checkedOutputSize)
                     batch.forEachIndexed { index, part -> part.translation = values[index] }
@@ -76,13 +110,18 @@ internal class TranslationWork(
                     if (error is CancellationException) throw error
                     task.ensureActive()
                     val reason = TranslationClient.failure(error)
-                    if (reason.oversized && subdivisions++ < MAX_SUBDIVISIONS && shrink(batch, queue)) continue
+                    val split = reason.oversized && subdivisions++ < MAX_SUBDIVISIONS && shrink(batch, queue)
                     // A malformed batch need not block unrelated paragraphs. Stop on repeated
                     // failures or any provider-wide problem, especially authentication and quota.
-                    if (failure != null || (!reason.invalidResponse && !reason.oversized)) throw reason
+                    if (!split && (failure != null || (!reason.invalidResponse && !reason.oversized))) throw reason
+                    // Revoke failed drafts before scheduling replacements, even if no other
+                    // paragraph has finished. Keep previews from the other active batch.
+                    if (drafts.isNotEmpty() && drafts.keys.removeAll(batch.toSet())) {
+                        rollback(preview(drafts) ?: snapshot())
+                    }
+                    if (split) continue
                     failure = reason
                 }
-                offset += batch.size
                 val fallback = mutableListOf<TranslationPart>()
                 for ((source, paragraph) in paragraphs) {
                     if (source in completed) continue
@@ -91,16 +130,42 @@ internal class TranslationWork(
                     fresh[source] = result
                 }
                 enqueue(queue, fallback)
+                batch.forEach { drafts.remove(it) }
                 done++
-                progress(done, done + queue.size, if (completed.size != before) snapshot() else null)
+                progress(done, done + queue.size + requests.active, if (completed.size != before) preview(drafts) else null)
             }
             failure?.let { throw it }
             if (completed.size != paragraphs.size) throw TranslationFailure.invalid()
             return snapshot()
+        } catch (error: Exception) {
+            // Retract all remaining streams before waiting for sibling I/O and cache writes.
+            if (!task.cancelled && drafts.isNotEmpty()) rollback(snapshot())
+            throw error
         } finally {
+            requests.close()
             // Save complete paragraphs even when a later batch failed. Never persist source text.
             if (!task.cancelled && fresh.isNotEmpty()) cache?.write(task, fresh)
         }
+    }
+
+    private fun initialBatches(parts: List<TranslationPart>): ArrayDeque<List<TranslationPart>> {
+        val batches = ArrayDeque<List<TranslationPart>>()
+        enqueue(batches, parts)
+        if (engine.concurrency == 1 || batches.size < 2) return batches
+
+        // Give the opening paragraphs a head start, including on JSON-only endpoints.
+        // Keep the original packing if a smaller first batch would cost an extra request.
+        val first = batches.first()
+        var end = 0
+        var size = 0
+        while (end < first.size && end < engine.maxSegments / 3 && size < engine.maxCharacters / 3) {
+            size += first[end++].text.length
+        }
+        if (end == 0 || end == first.size) return batches
+        val faster = ArrayDeque<List<TranslationPart>>()
+        faster.addLast(parts.subList(0, end))
+        enqueue(faster, parts.subList(end, parts.size))
+        return if (faster.size <= batches.size) faster else batches
     }
 
     private fun enqueue(queue: ArrayDeque<List<TranslationPart>>, parts: List<TranslationPart>) {
@@ -164,6 +229,13 @@ internal class TranslationWork(
         fun fallback(parts: MutableList<TranslationPart>) {
             marked = null
             pending(parts)
+        }
+
+        fun preview(drafts: Map<TranslationPart, String>): List<String>? {
+            marked?.let { return drafts[it]?.let(::split) }
+            return individual.map { part ->
+                if (part.ready()) part.result() else drafts[part] ?: return null
+            }
         }
 
         fun resolve(retry: MutableList<TranslationPart>, discard: (Int) -> Unit): List<String>? {

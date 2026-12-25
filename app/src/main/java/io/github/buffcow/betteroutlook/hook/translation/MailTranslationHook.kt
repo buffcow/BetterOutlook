@@ -296,7 +296,7 @@ internal class MailTranslationHook(
         private var work: TranslationWork? = null
         private var failed: TranslationFailure? = null
         private var changed = false
-        private var pendingFinish: (() -> Unit)? = null
+        private var pendingUpdate: (() -> Unit)? = null
         private var busy = false
         private var pendingLayout = false
         private var bindRetries = 0
@@ -577,7 +577,7 @@ internal class MailTranslationHook(
             request?.let {
                 it.cancel()
                 request = null
-                if (busy) pendingFinish = ::resetTranslation else resetTranslation()
+                applyWhenReady(::resetTranslation)
                 return
             }
             if (busy) return
@@ -624,7 +624,10 @@ internal class MailTranslationHook(
                     var lastPreview = 0L
                     val task = this
                     val outcome = runCatching {
-                        plan.run(task, cache) { done, total, snapshot ->
+                        plan.run(task, cache, rollback = { rows ->
+                            val corrected = TranslationScript.Values(rows)
+                            main.post { rollbackPreview(task, corrected) }
+                        }) { done, total, snapshot ->
                             val now = SystemClock.uptimeMillis()
                             val preview = snapshot?.takeIf { done < total && now - lastPreview >= 500L }
                                 ?.let { TranslationScript.Values(it) }
@@ -644,12 +647,33 @@ internal class MailTranslationHook(
                             with(result.getOrThrow()) {
                                 this@Session.work = work
                                 failed = failure
-                                if (values != null) display(values) else if (!restoreCollapsedBar()) updateBar()
+                                when {
+                                    values != null -> display(values)
+                                    // A failed stream can leave only unconfirmed preview rows.
+                                    translations != null -> display(null) { restoreCollapsedBar() }
+                                    !restoreCollapsedBar() -> updateBar()
+                                }
                             }
                         }
                     }
                     // A preview may still be measuring in WebView when the last response arrives.
-                    if (busy) pendingFinish = finish else finish()
+                    applyWhenReady(finish)
+                }
+            }
+        }
+
+        // Corrections bypass preview throttling. A later correction, final result or cancellation
+        // supersedes the queued snapshot if WebView is still applying the previous one.
+        private fun applyWhenReady(update: () -> Unit) {
+            if (busy) pendingUpdate = update else update()
+        }
+
+        private fun rollbackPreview(task: TranslationClient.Task, corrected: TranslationScript.Values) {
+            if (request !== task || task.cancelled) return
+            applyWhenReady {
+                runAction {
+                    if (!current()) return@runAction rebind()
+                    display(corrected)
                 }
             }
         }
@@ -709,8 +733,8 @@ internal class MailTranslationHook(
                         if (current()) {
                             done(result)
                             if (!busy && sessions[view] === this) {
-                                pendingFinish?.let {
-                                    pendingFinish = null
+                                pendingUpdate?.let {
+                                    pendingUpdate = null
                                     it()
                                 }
                             }
@@ -756,7 +780,7 @@ internal class MailTranslationHook(
             cancelDetection()
             request?.cancel()
             request = null
-            pendingFinish = null
+            pendingUpdate = null
             work = null
             translations = null
             if (barState == BarState.SHOWN) detachBar()

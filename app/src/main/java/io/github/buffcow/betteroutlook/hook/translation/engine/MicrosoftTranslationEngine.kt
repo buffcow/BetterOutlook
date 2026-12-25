@@ -38,6 +38,7 @@ internal abstract class MicrosoftTranslationEngine(
         texts: List<String>,
         offset: Int,
         target: TranslationLanguage,
+        preview: (Int, String) -> Unit,
     ): List<String> {
         val response = JSONArray(task.request(endpointFor(target), headers, encode(texts).toString(), ::httpError))
         if (response.length() != texts.size) throw TranslationFailure.invalid()

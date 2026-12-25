@@ -1,11 +1,14 @@
 package io.github.buffcow.betteroutlook.hook.translation.engine
 
 import android.content.SharedPreferences
+import android.os.SystemClock
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.translation.config.TranslationCredential
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
+import io.github.buffcow.betteroutlook.hook.translation.network.RequestDeadline
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
+import io.github.buffcow.betteroutlook.logDebug
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -22,11 +25,18 @@ internal class OpenAICompatibleEngine private constructor(
     val address: String,
     val model: String,
     private val encrypted: String,
-) : TranslationEngine(Companion, maxSegments = 48, maxCharacters = 3500) {
+    val streaming: Boolean,
+    val disableReasoning: Boolean,
+) : TranslationEngine(Companion, maxSegments = 48, maxCharacters = 3500, concurrency = TranslationBatches.MAX_PARALLEL) {
     private val endpoint by lazy { endpointFor(address) }
 
-    override fun cacheParameters(target: TranslationLanguage) =
-        listOf(endpoint.toExternalForm(), model, instructions(target), encrypted)
+    @Volatile
+    private var tryStreaming = streaming
+
+    override fun cacheParameters(target: TranslationLanguage) = buildList {
+        addAll(listOf(endpoint.toExternalForm(), model, instructions(target), encrypted))
+        if (disableReasoning) add("reasoning_effort=none")
+    }
 
     override fun requestHeaders() = authorization(TranslationCredential.decrypt(encrypted, endpoint))
 
@@ -36,6 +46,7 @@ internal class OpenAICompatibleEngine private constructor(
         texts: List<String>,
         offset: Int,
         target: TranslationLanguage,
+        preview: (Int, String) -> Unit,
     ): List<String> {
         val batch = JSONObject().apply {
             texts.forEachIndexed { index, text -> put((offset + index).toString(), text) }
@@ -44,24 +55,51 @@ internal class OpenAICompatibleEngine private constructor(
             .put(JSONObject().put("role", "system").put("content", instructions(target)))
             .put(JSONObject().put("role", "user").put("content", batch.toString()))
         val body = JSONObject().put("model", model).put("messages", messages)
-        val response = task.request(endpoint, headers, body.toString(), ::httpError)
-        val choice = JSONObject(response).getJSONArray("choices").getJSONObject(0)
-        if (choice.optString("finish_reason") == "length") {
-            throw TranslationFailure(R.string.translation_error_truncated)
+        if (disableReasoning) body.put("reasoning_effort", "none")
+        val started = SystemClock.elapsedRealtime()
+        fun request(stream: Boolean): List<String> {
+            if (stream) body.put("stream", true) else body.remove("stream")
+            val deadline = RequestDeadline(totalMillis = 120_000L, idleMillis = if (stream) 60_000L else null)
+            val decoder = OpenAIChatResponse(offset, texts.size, preview, deadline)
+            val values = task.request(
+                endpoint, headers, body.toString(),
+                httpError = { code, detail ->
+                    // A model, context or reasoning validation error should not duplicate the request.
+                    if (stream && OpenAIChatResponse.rejectsStreaming(detail)) throw OpenAIChatResponse.UnsupportedStream()
+                    httpError(code)
+                },
+                acceptStream = stream,
+                deadline = deadline,
+                decode = decoder::decode,
+            )
+            if (!decoder.streamed) tryStreaming = false
+            val mode = if (decoder.streamed) "SSE" else "JSON"
+            logDebug("AI translation batch ($mode) completed in ${SystemClock.elapsedRealtime() - started} ms")
+            return values
         }
-        val content = choice.getJSONObject("message").get("content") as? String ?: throw TranslationFailure.invalid()
-        val result = JSONObject(
-            content.trim().removePrefix("```json")
-                .removePrefix("```").removeSuffix("```").trim()
-        )
-        if (result.length() != texts.size) throw TranslationFailure.invalid()
-        return List(texts.size) { index ->
-            result.opt((offset + index).toString()) as? String ?: throw TranslationFailure.invalid()
+
+        // Never resend a successful JSON reply. Only retry a rejected streaming request,
+        // not a broken stream, authentication failure, rate limit or truncated generation.
+        if (tryStreaming) {
+            try {
+                return request(true)
+            } catch (_: OpenAIChatResponse.UnsupportedStream) {
+                // Some gateways report unsupported parameters in a successful HTTP envelope.
+            }
+            tryStreaming = false
+            task.ensureActive()
+            logDebug("AI endpoint rejected streaming, switching to JSON")
+        }
+        return try {
+            request(false)
+        } catch (_: OpenAIChatResponse.UnsupportedStream) {
+            throw TranslationFailure.invalid()
         }
     }
 
     override fun writeTo(editor: SharedPreferences.Editor) {
         editor.putString(ADDRESS, address).putString(MODEL, model).putString(KEY, encrypted)
+            .putBoolean(STREAMING, streaming).putBoolean(DISABLE_REASONING, disableReasoning)
     }
 
     companion object : TranslationProvider<OpenAICompatibleEngine>(
@@ -71,6 +109,8 @@ internal class OpenAICompatibleEngine private constructor(
         private const val ADDRESS = "translation_api_address"
         private const val MODEL = "translation_model"
         private const val KEY = "translation_key_encrypted"
+        private const val STREAMING = "translation_ai_streaming"
+        private const val DISABLE_REASONING = "translation_ai_disable_reasoning"
 
         private fun instructions(target: TranslationLanguage) =
             "Translate each string value in the JSON object into ${target.englishName}. " +
@@ -84,11 +124,13 @@ internal class OpenAICompatibleEngine private constructor(
                 getString(ADDRESS, null) ?: return null,
                 getString(MODEL, null) ?: return null,
                 getString(KEY, null) ?: return null,
+                getBoolean(STREAMING, true),
+                getBoolean(DISABLE_REASONING, false),
             )
         }
 
         override fun clear(editor: SharedPreferences.Editor) {
-            editor.remove(ADDRESS).remove(MODEL).remove(KEY)
+            editor.remove(ADDRESS).remove(MODEL).remove(KEY).remove(STREAMING).remove(DISABLE_REASONING)
         }
 
         fun fromInput(
@@ -96,6 +138,8 @@ internal class OpenAICompatibleEngine private constructor(
             model: String,
             key: String,
             saved: OpenAICompatibleEngine?,
+            streaming: Boolean,
+            disableReasoning: Boolean,
         ): OpenAICompatibleEngine {
             val endpoint = validatedEndpoint(address, key, saved)
             if (model.isBlank() || model.any { it.isISOControl() }) {
@@ -106,7 +150,7 @@ internal class OpenAICompatibleEngine private constructor(
             } else {
                 TranslationCredential.encrypt(key, endpoint)
             }
-            return OpenAICompatibleEngine(address, model, encrypted)
+            return OpenAICompatibleEngine(address, model, encrypted, streaming, disableReasoning)
         }
 
         // Discovery works before a model has been selected. Check the original chat URL

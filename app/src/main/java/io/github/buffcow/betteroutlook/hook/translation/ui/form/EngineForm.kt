@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.AutoCompleteTextView
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -39,6 +40,7 @@ internal abstract class EngineForm<T : TranslationEngine>(
         private set
     val canClear get() = saved != null
     private val controls = mutableListOf<View>()
+    private val defaults = mutableMapOf<CheckBox, Boolean>()
     private val keyHints = mutableMapOf<EditText, Pair<Int, Int>>()
 
     // Read only the selected form on the UI thread. Keystore work stays on the worker.
@@ -49,6 +51,7 @@ internal abstract class EngineForm<T : TranslationEngine>(
     protected open fun onEdited(input: EditText) = Unit
 
     fun bind(onChange: () -> Unit) {
+        defaults.keys.forEach { it.setOnCheckedChangeListener { _, _ -> onChange() } }
         controls.filterIsInstance<EditText>().forEach { input ->
             input.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -79,6 +82,7 @@ internal abstract class EngineForm<T : TranslationEngine>(
     fun onCleared() {
         cancelPending()
         saved = null
+        defaults.forEach { (input, value) -> input.isChecked = value }
         controls.filterIsInstance<EditText>().forEach { it.setText("") }
         keyHints.forEach { (input, hints) -> input.hint = strings[hints.first] }
     }
@@ -94,6 +98,16 @@ internal abstract class EngineForm<T : TranslationEngine>(
                 transformationMethod = PasswordTransformationMethod.getInstance()
                 keyHints[this] = hint to savedHint
             }
+
+    protected fun option(@StringRes title: Int, savedValue: Boolean?, default: Boolean) = CheckBox(owner).apply {
+        text = strings[title]
+        isChecked = savedValue ?: default
+        isSaveEnabled = false
+        minHeight = owner.dp(48)
+        controls.add(this)
+        defaults[this] = default
+        view.addView(this, MATCH_PARENT, WRAP_CONTENT)
+    }
 
     protected fun <V : EditText> field(
         input: V,

@@ -14,10 +14,13 @@ import androidx.annotation.StringRes
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.resource.ModuleResources
 import org.json.JSONException
+import java.io.BufferedReader
+import java.io.FilterReader
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
@@ -95,23 +98,31 @@ internal class TranslationClient {
         var cancelled = false
             private set
 
-        @Volatile
-        private var connection: HttpsURLConnection? = null
+        private val connections = ConcurrentHashMap.newKeySet<HttpsURLConnection>()
 
         fun cancel() {
             cancelled = true
+            stopRequests()
+        }
+
+        /** Stop sibling I/O after a fatal batch error without suppressing the error callback. */
+        fun stopRequests() {
             cancellation.countDown()
-            runCatching { connection?.disconnect() }
+            connections.forEach { runCatching { it.disconnect() } }
         }
 
         /** Wait on the worker only. A canceled view must never start the next attempt. */
         fun delayRetry(millis: Long) {
             cancellation.await(millis, TimeUnit.MILLISECONDS)
-            ensureActive()
+            ensureRequestActive()
         }
 
         fun ensureActive() {
             if (cancelled) throw CancellationException()
+        }
+
+        private fun ensureRequestActive() {
+            if (cancelled || cancellation.count == 0L) throw CancellationException()
         }
 
         fun request(
@@ -119,27 +130,42 @@ internal class TranslationClient {
             headers: Map<String, String>,
             json: String? = null,
             httpError: (Int) -> TranslationFailure = { TranslationFailure.http(it) },
-        ): String {
-            ensureActive()
+        ): String = request(endpoint, headers, json, { code, _ -> httpError(code) }, acceptStream = false) { reader ->
+            reader.readText()
+        }
+
+        /** Decode within the connection lifetime. Limit the wire envelope independently of model output. */
+        fun <T> request(
+            endpoint: URL,
+            headers: Map<String, String>,
+            json: String?,
+            httpError: (Int, String?) -> TranslationFailure,
+            acceptStream: Boolean,
+            deadline: RequestDeadline? = null,
+            decode: (BufferedReader) -> T,
+        ): T {
+            ensureRequestActive()
             val payload = json?.toByteArray()
             val http = endpoint.openConnection() as HttpsURLConnection
-            connection = http
+            connections.add(http)
             try {
+                deadline?.start(http)
                 return with(http) {
-                    ensureActive()
+                    ensureRequestActive()
                     requestMethod = if (payload == null) "GET" else "POST"
                     instanceFollowRedirects = false
                     useCaches = false
                     connectTimeout = 15_000
                     readTimeout = if (payload == null) 15_000 else 60_000
                     headers.forEach { (name, value) -> setRequestProperty(name, value) }
-                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Accept", if (acceptStream) "text/event-stream, application/json" else "application/json")
                     if (payload != null) {
                         doOutput = true
                         setFixedLengthStreamingMode(payload.size)
                         setRequestProperty("Content-Type", "application/json; charset=utf-8")
                         outputStream.use {
-                            ensureActive()
+                            ensureRequestActive()
+                            deadline?.checkTime()
                             it.write(payload)
                         }
                     }
@@ -150,31 +176,59 @@ internal class TranslationClient {
                                 ?: getHeaderFieldDate("Retry-After", -1L).takeIf { it >= 0 }
                                     ?.let { (it - System.currentTimeMillis()).coerceAtLeast(0L) }
                         }
-                        throw httpError(code).withResponse(code, delay)
+                        // Inspect only a bounded validation error. Never log or retain a gateway's
+                        // diagnostic body, which can include a copy of the request.
+                        val detail = if (acceptStream && code in STREAM_VALIDATION_CODES) {
+                            runCatching {
+                                errorStream?.reader(Charsets.UTF_8)?.use { reader ->
+                                    val buffer = CharArray(4096)
+                                    var used = 0
+                                    while (used < buffer.size) {
+                                        deadline?.checkTime()
+                                        val count = reader.read(buffer, used, buffer.size - used)
+                                        if (count <= 0) break
+                                        used += count
+                                    }
+                                    String(buffer, 0, used)
+                                }
+                            }.getOrNull()
+                        } else null
+                        throw httpError(code, detail).withResponse(code, delay)
                     }
                     // Catalogs can include descriptions and pricing for every model.
-                    val maxChars = if (payload == null) 4_000_000 else 512_000
-                    val data = StringBuilder()
-                    inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                        val buffer = CharArray(4096)
-                        while (true) {
-                            ensureActive()
-                            val size = reader.read(buffer)
-                            if (size < 0) break
-                            if (data.length + size > maxChars) throw TranslationFailure.invalid()
-                            data.appendRange(buffer, 0, size)
+                    val maxChars = when {
+                        payload == null -> 4_000_000
+                        acceptStream -> 8_000_000
+                        else -> 512_000
+                    }
+                    val limited = object : FilterReader(inputStream.reader(Charsets.UTF_8)) {
+                        private var remaining = maxChars
+
+                        override fun read(buffer: CharArray, offset: Int, length: Int): Int {
+                            ensureRequestActive()
+                            deadline?.checkTime()
+                            val count = super.read(buffer, offset, length)
+                            if (count > remaining) throw TranslationFailure.invalid()
+                            if (count > 0) remaining -= count
+                            return count
                         }
                     }
-                    data.toString()
+                    BufferedReader(limited, 4096).use(decode)
                 }
             } finally {
-                connection = null
-                http.disconnect()
+                connections.remove(http)
+                try {
+                    http.disconnect()
+                } finally {
+                    deadline?.finish()
+                }
             }
         }
     }
 
     companion object {
+        private val STREAM_VALIDATION_CODES = setOf(400, 406, 415, 422, 501)
+
         fun failure(error: Throwable): TranslationFailure = when (error) {
             is TranslationFailure -> error
             is JSONException -> TranslationFailure.invalid()

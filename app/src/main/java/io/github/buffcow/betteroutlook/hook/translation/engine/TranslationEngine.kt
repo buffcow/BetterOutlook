@@ -20,9 +20,10 @@ internal abstract class TranslationEngine(
     val provider: TranslationProvider<*>,
     val maxSegments: Int,
     val maxCharacters: Int,
+    val concurrency: Int = 1,
 ) {
     init {
-        require(maxSegments > 0 && maxCharacters >= 2) { "Invalid translation batch limits" }
+        require(maxSegments > 0 && maxCharacters >= 2 && concurrency > 0) { "Invalid translation batch limits" }
     }
 
     /** Stages provider-specific settings without changing other providers or committing the editor. */
@@ -46,17 +47,22 @@ internal abstract class TranslationEngine(
 
     /** Created per worker so a cache hit never needs credentials and a retry never retains them. */
     inner class BatchSender(private val task: TranslationClient.Task, private val target: TranslationLanguage) {
-        private val headers by lazy(LazyThreadSafetyMode.NONE) { requestHeaders() }
+        private val headers by lazy { requestHeaders() }
 
-        fun send(texts: List<String>, offset: Int): List<String> {
+        @Volatile
+        var throttled = false
+            private set
+
+        fun send(texts: List<String>, offset: Int, preview: (Int, String) -> Unit): List<String> {
             require(texts.size in 1..maxSegments && texts.sumOf { it.length } <= maxCharacters)
             task.ensureActive()
             val result = try {
-                translateBatch(task, headers, texts, offset, target)
+                translateBatch(task, headers, texts, offset, target, preview)
             } catch (error: Exception) {
+                if (error is TranslationFailure && error.status == 429) throttled = true
                 val delay = retryDelay(error) ?: throw error
                 task.delayRetry(delay)
-                translateBatch(task, headers, texts, offset, target)
+                translateBatch(task, headers, texts, offset, target, preview)
             }
             task.ensureActive()
             if (result.size != texts.size) throw TranslationFailure.invalid()
@@ -86,6 +92,7 @@ internal abstract class TranslationEngine(
     /**
      * Translates one batch using [task] for cancellable I/O. [offset] is the first segment's
      * index in this request sequence. Implementations must return the translations in input order.
+     * Streaming engines may report complete, provisional strings to [preview] by batch-local index.
      */
     protected abstract fun translateBatch(
         task: TranslationClient.Task,
@@ -93,6 +100,7 @@ internal abstract class TranslationEngine(
         texts: List<String>,
         offset: Int,
         target: TranslationLanguage,
+        preview: (Int, String) -> Unit,
     ): List<String>
 
     companion object {

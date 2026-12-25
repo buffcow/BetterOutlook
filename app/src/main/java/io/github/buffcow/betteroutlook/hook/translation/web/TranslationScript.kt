@@ -38,7 +38,7 @@ internal class TranslationScript {
         if (!root.textContent.trim()) return 0;
         document[key] = {
             token, root, edits: [], layers: [], sources: [], paint: null, unguard: null, painted: false,
-            observer: null, frame: 0, changed: false, pending: [], bilingual: null,
+            observer: null, frame: 0, changed: false, pending: [], bilingual: null, rows: [],
             clearDisplay() {
                 this.observer?.disconnect();
                 cancelAnimationFrame(this.frame);
@@ -60,6 +60,7 @@ internal class TranslationScript {
                 this.clearDisplay();
                 this.edits.length = 0;
                 this.sources.length = 0;
+                this.rows = [];
                 this.observer = null;
                 this.changed = false;
                 this.paint = null;
@@ -192,8 +193,12 @@ internal class TranslationScript {
         state.sources.forEach((key, index) => bySource.set(key, values[index]));
         // Previews only add results. Keep earlier wrappers and layers in place while the
         // document is untouched. A mutation, a new root or a mode change needs a fresh match.
+        // A rejected stream or a retry may replace provisional rows. Repaint in that case.
         const append = state.painted && root === state.root && state.bilingual === $bilingual &&
-            !state.frame && !state.observer?.takeRecords().length;
+            !state.frame && !state.observer?.takeRecords().length &&
+            state.rows.every((row, i) => !row || (values[i]?.length === row.length &&
+                row.every((value, j) => values[i][j] === value)));
+        state.rows = values;
         state.observer?.disconnect();
         state.observer = new MutationObserver(() => {
             cancelAnimationFrame(state.frame);

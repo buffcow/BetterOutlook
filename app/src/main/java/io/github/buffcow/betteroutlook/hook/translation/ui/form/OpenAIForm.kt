@@ -47,6 +47,10 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         textSize = 13f
         view.addView(this)
     }
+    private val streaming = option(R.string.translation_ai_streaming, saved?.streaming, default = true)
+    private val disableReasoning = option(
+        R.string.translation_ai_disable_reasoning, saved?.disableReasoning, default = false,
+    )
     private var discovery: TranslationClient.Task? = null
     private var choices = emptyList<String>()
 
@@ -63,7 +67,9 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         val id = model.inputValue()
         val secret = key.inputValue()
         val previous = saved
-        return { OpenAICompatibleEngine.fromInput(url, id, secret, previous) }
+        val stream = streaming.isChecked
+        val noReasoning = disableReasoning.isChecked
+        return { OpenAICompatibleEngine.fromInput(url, id, secret, previous, stream, noReasoning) }
     }
 
     override fun onEdited(input: EditText) {

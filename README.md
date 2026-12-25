@@ -18,6 +18,7 @@ original APK untouched.
 | **Fix message scrolling**      | Lets the header and translation bar scroll out of view and restores momentum when swiping through long messages.       |        101         |
 | **Message translation**        | Translate messages with Microsoft Translator, Microsoft Azure or a custom AI provider. Switch engines in a message.    |        101         |
 | **Long and formatted mail**    | Translate in batches, preview completed paragraphs and retry missing text while keeping links and table cells intact.  |        101         |
+| **Custom AI streaming**        | Preview whole paragraphs as they arrive. Up to two AI batches can run at once, including with JSON-only services.      |        101         |
 | **Target language**            | Follow Outlook’s language, choose a fixed language for all accounts or change it for one message.                      |        101         |
 | **Detect message language**    | Use Android’s text classifier to identify the language of a message from a sample of its body.                         |        101         |
 | **Hide the translation bar**   | Hide the bar when the message language matches the target. Simplified and Traditional Chinese count as different.      |        101         |
@@ -46,9 +47,24 @@ Microsoft Translator is the default engine. To change it, open **Settings → Mo
   `/chat/completions` URL and an API key. Tap **Model** to fetch the provider’s `/models` list or type a model ID directly.
   The model must be able to return translations as a JSON object.
 
+**Stream translations when supported** is on by default for Custom AI. BetterOutlook reads Chat Completions
+streams and previews complete paragraphs. A regular JSON reply is used directly. BetterOutlook retries once without
+the streaming option only when the service explicitly rejects streaming. Turn this option off for gateways that return
+incompatible streams. Failed batches lose their previews immediately, even before a retry with smaller batches.
+Only validated results enter the cache.
+
+Each AI translation request has a 120-second limit. A stream also times out after 60 seconds without nonblank
+assistant content. Keepalives and reasoning do not reset this timer.
+
+Custom AI shares two request slots across open messages. The first batch is shortened when that does not add
+requests. After a rate limit, remaining batches in that job run one at a time. **Disable reasoning** is off by
+default. Enable it only for models that accept `reasoning_effort=none`. Test the configuration and tap **Save**
+to keep changes to either AI option.
+
 **Target language** starts on **Auto**, which shows the language it will use in parentheses. It follows Outlook’s
 language preferences, then the system’s, falling back to English if none are supported. To keep a fixed language,
-select its native name from the list. The target language and all switches take effect immediately for all accounts.
+select its native name from the list. The target language and general translation switches take effect immediately for all
+accounts.
 Tap **Save** only when changing the default translator or its configuration. **Test connection** translates a sample
 using the selected language and current fields. **Close** discards unsaved engine changes.
 Switching to Microsoft Translator preserves both saved keys. Android Keystore protects

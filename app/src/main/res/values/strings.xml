@@ -43,6 +43,8 @@
     <string name="translation_choose_model">Choose a model</string>
     <string name="translation_model">Model</string>
     <string name="translation_model_hint">Choose or type a model ID</string>
+    <string name="translation_ai_streaming">Stream translations when supported</string>
+    <string name="translation_ai_disable_reasoning">Disable reasoning (requires reasoning_effort=none support)</string>
     <string name="translation_azure_key">Azure Translator key</string>
     <string name="translation_azure_key_hint">Enter subscription key</string>
     <string name="translation_azure_key_saved">Leave blank to keep the saved key</string>
