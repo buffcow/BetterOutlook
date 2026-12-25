@@ -1,8 +1,11 @@
 package io.github.buffcow.betteroutlook
 
+import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.os.Process
 import io.github.buffcow.betteroutlook.dexkit.DexKitResolver
+import io.github.buffcow.betteroutlook.extension.findMethod
+import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.HookInstaller
 import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.InboxAdsHook
@@ -27,6 +30,7 @@ class MainModule : XposedModule() {
     private var markAllReadHook: MarkAllReadHook? = null
     private var settingsHook: SettingsHook? = null
     private var translationHook: MailTranslationHook? = null
+    private var activeDescriptors = emptyMap<String, String>()
 
     @Volatile
     private var outlookClassLoader: ClassLoader? = null
@@ -48,6 +52,18 @@ class MainModule : XposedModule() {
     override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
         val loader = outlookClassLoader ?: return false
         if (getApiVersion() < API_102 || processName != OUTLOOK_PACKAGE) return false
+
+        // The old loader still owns libdexkit during onHotReloaded. Check the same disk cache
+        // the new generation will see before retiring any callbacks or stopping any workers.
+        val reusable = runCatching {
+            DexKitResolver(loader, loader.outlookApplication().applicationInfo, allowScan = false).use {
+                it.canRestore(activeDescriptors)
+            }
+        }.onFailure { logError("Unable to verify DexKit targets before hot reload", it) }.getOrDefault(false)
+        if (!reusable) {
+            logDebug("Hot reload declined: DexKit targets need a cold start")
+            return false
+        }
 
         // Keep the active generation until Outlook's confirmation callbacks have been released.
         val settings = settingsHook ?: return false
@@ -123,7 +139,10 @@ class MainModule : XposedModule() {
         var activeResolver: DexKitResolver? = null
         try {
             val settings = FeatureSettings(classLoader)
-            val resolver = DexKitResolver(classLoader, info ?: settings.applicationInfo())
+            // Only package startup provides ApplicationInfo. Reload never loads the native library.
+            val host = info ?: runCatching { classLoader.outlookApplication().applicationInfo }
+                .onFailure { logError("Unable to locate the Outlook cache during hot reload", it) }.getOrNull()
+            val resolver = DexKitResolver(classLoader, host, allowScan = info != null)
             activeResolver = resolver
             installHookSafely(InboxAdsHook(classLoader, hooks, settings))
             installHookSafely(PreferMarkReadHook(classLoader, hooks, settings))
@@ -138,7 +157,10 @@ class MainModule : XposedModule() {
                 translation::onSettingChanged,
             ).also(::installHookSafely)
         } finally {
-            activeResolver?.close()
+            activeResolver?.run {
+                close()
+                activeDescriptors = snapshot()
+            }
             hooks.removeObsoleteHooks()
         }
         // Publish only after installation so a reload cannot take over during startup.
@@ -158,3 +180,8 @@ class MainModule : XposedModule() {
 
 internal lateinit var xposedModule: XposedModule
     private set
+
+/** Resolves the host application after AttachContextStep publishes it. A failed lookup can be retried. */
+internal fun ClassLoader.outlookApplication(): Application =
+    loadClass("com.microsoft.office.outlook.perfkv.PerfKV")
+        .findMethod("getApplication").invokeUnwrapped(null) as Application

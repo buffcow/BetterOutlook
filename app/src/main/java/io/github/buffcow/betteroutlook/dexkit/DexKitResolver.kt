@@ -24,12 +24,15 @@ import java.util.Properties
 internal class DexKitResolver(
     private val loader: ClassLoader,
     private val info: ApplicationInfo?,
+    private val allowScan: Boolean,
 ) : Closeable {
     private val cache = info?.let { AtomicFile(File(it.dataDir, "cache/betteroutlook-dexkit.properties")) }
     private val descriptors = Properties()
+    private val resolved = mutableMapOf<String, String>()
     private var dirty = false
     private var closed = false
     private val bridge = lazy {
+        check(allowScan) { "Native DexKit scans require a cold start" }
         System.loadLibrary("dexkit")
         val host = info
         if (host != null && host.splitSourceDirs.isNullOrEmpty()) {
@@ -61,40 +64,58 @@ internal class DexKitResolver(
         }
     }
 
-    fun method(key: String, validate: Method.() -> Boolean, find: DexKitBridge.() -> String): Method =
-        resolve("method.$key", { DexMethod(it).getMethodInstance(loader) }, validate, find)
+    // Compare only the descriptors actually used by this generation, including optional targets
+    // that resolved successfully. A new resolver has already checked the current APK fingerprint.
+    fun snapshot(): Map<String, String> = resolved.toMap()
+
+    fun canRestore(snapshot: Map<String, String>): Boolean =
+        snapshot.isNotEmpty() && snapshot.all { (key, descriptor) -> descriptors.getProperty(key) == descriptor }
+
+    fun method(key: String, validate: Method.() -> Boolean, vararg finders: DexKitFinder): Method =
+        resolve("method.$key", { DexMethod(it).getMethodInstance(loader) }, validate, finders)
             .apply { isAccessible = true }
 
-    fun field(key: String, validate: Field.() -> Boolean, find: DexKitBridge.() -> String): Field =
-        resolve("field.$key", { DexField(it).getFieldInstance(loader) }, validate, find)
+    fun field(key: String, validate: Field.() -> Boolean, vararg finders: DexKitFinder): Field =
+        resolve("field.$key", { DexField(it).getFieldInstance(loader) }, validate, finders)
             .apply { isAccessible = true }
 
-    fun type(key: String, validate: Class<*>.() -> Boolean, find: DexKitBridge.() -> String): Class<*> =
-        resolve("class.$key", { DexClass(it).getInstance(loader) }, validate, find)
+    fun type(key: String, validate: Class<*>.() -> Boolean, vararg finders: DexKitFinder): Class<*> =
+        resolve("class.$key", { DexClass(it).getInstance(loader) }, validate, finders)
 
     private fun <T : Any> resolve(
         key: String,
         load: (String) -> T,
         validate: T.() -> Boolean,
-        find: DexKitBridge.() -> String,
+        finders: Array<out DexKitFinder>,
     ): T {
         check(!closed)
+        fun candidate(descriptor: String): T? = runCatching {
+            load(descriptor).takeIf(validate)
+        }.getOrNull()?.also { resolved[key] = descriptor }
+
         descriptors.getProperty(key)?.let { descriptor ->
-            runCatching { load(descriptor).takeIf(validate) }.getOrNull()?.let { return it }
+            candidate(descriptor)?.let { return it }
+            if (!allowScan) error("Invalid cached target $key, restart Outlook")
             descriptors.remove(key)
             dirty = true
         }
-        return try {
-            val descriptor = bridge.value.find()
-            val result = load(descriptor)
-            check(result.validate())
+        check(allowScan) { "No cached target for $key, restart Outlook" }
+        val activeBridge = bridge.value
+        for (finder in finders) {
+            val descriptor = runCatching { finder.find(activeBridge) }
+                .onFailure { logError("DexKit $key lookup failed via ${finder.name}", it) }
+                .getOrNull() ?: continue
+            val result = candidate(descriptor)
+            if (result == null) {
+                logDebug("Rejected $key candidate from ${finder.name}: $descriptor")
+                continue
+            }
             descriptors.setProperty(key, descriptor)
             dirty = true
-            logDebug("Resolved $key via DexKit: $descriptor")
-            result
-        } catch (error: Throwable) {
-            throw IllegalStateException("Unable to resolve $key", error)
+            logDebug("Resolved $key via ${finder.name}: $descriptor")
+            return result
         }
+        error("No validated DexKit match for $key")
     }
 
     override fun close() {

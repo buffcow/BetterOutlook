@@ -2,13 +2,12 @@ package io.github.buffcow.betteroutlook.hook.settings
 
 import android.content.Context
 import android.content.SharedPreferences
-import io.github.buffcow.betteroutlook.extension.findMethod
-import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.logError
+import io.github.buffcow.betteroutlook.outlookApplication
 
 /**
  * Stores feature switches in a private preferences file shared by Outlook's accounts.
@@ -20,25 +19,22 @@ import io.github.buffcow.betteroutlook.logError
 internal class FeatureSettings(loader: ClassLoader) {
     // AttachContextStep publishes the application before the inbox runs. Resolve it lazily
     // so this also works after a hot reload, when startup callbacks are not replayed.
-    private val application by lazy {
-        runCatching {
-            loader.loadClass("com.microsoft.office.outlook.perfkv.PerfKV")
-                .findMethod("getApplication").invokeUnwrapped(null) as Context
-        }.onFailure { logError("Unable to resolve Outlook application", it) }.getOrNull()
-    }
+    // Let exceptions escape the lazy initializer so only a successful lookup is cached.
+    private val applicationStore by lazy { open(loader.outlookApplication()) }
 
-    fun applicationInfo() = application?.applicationInfo
-
-    private val applicationStore by lazy {
-        runCatching {
-            application?.let(::open)
-        }.onFailure { logError("Unable to load BetterOutlook settings at startup", it) }.getOrNull()
-    }
+    @Volatile
+    private var reportedUnavailable = false
 
     @Volatile
     private var activityStore: SharedPreferences? = null
 
-    private val store get() = activityStore ?: applicationStore
+    private val store: SharedPreferences?
+        get() = activityStore ?: runCatching { applicationStore }.onFailure {
+            if (!reportedUnavailable) {
+                reportedUnavailable = true
+                logError("Unable to load BetterOutlook settings, will retry", it)
+            }
+        }.getOrNull()
 
     // A real host context also works if an Outlook update moves the boot-time accessor.
     fun attach(context: Context) {

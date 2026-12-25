@@ -2,7 +2,6 @@ package io.github.buffcow.betteroutlook.hook.markread
 
 import android.app.Activity
 import android.content.Context
-import android.content.res.ColorStateList
 import android.view.Menu
 import android.view.MenuItem
 import io.github.buffcow.betteroutlook.dexkit.ClassicToolbarTargets
@@ -48,6 +47,7 @@ internal class MailToolbar(
     }
     private val target = constructor.parameterTypes[2].getField("NavToolbar").get(null)
     val click = action.findMethod("executeClickAction", 1)
+    private val getIcon by lazy { action.findMethod("getIcon") }
     private val buttons = WeakHashMap<Any, Button>()
 
     // Keep the contribution alive while hidden, without retaining the toolbar or its host.
@@ -110,19 +110,26 @@ internal class MailToolbar(
         val host = targets.host.get(composer) ?: return
         if (!hostType.isInstance(host)) return
         val entries = targets.entries.get(composer) as MutableMap<Int, Any>
-        val tint = targets.tint?.get(composer) as? ColorStateList
         val listener = targets.listener.newInstance(composer) as MenuItem.OnMenuItemClickListener
         val icon = activity.icon()
         val item = with(menu) {
             findItem(label) ?: add(Menu.NONE, label, Menu.NONE, label).apply { isVisible = false }
         }
         item.apply {
-            setIcon(icon)
-            iconTintList = tint
             setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
             setOnMenuItemClickListener(listener)
         }
-        entries[label] = create(host, activity, icon, item)
+        val entry = create(host, activity, icon, item)
+        entries[label] = entry
+        val rendered = runCatching {
+            targets.renderIcon?.invoke(
+                composer,
+                requireNotNull(getIcon.invokeUnwrapped(entry)),
+                item,
+                requireNotNull(activity.getDrawable(icon)).mutate(),
+            )
+        }.onFailure { logError("Unable to render Outlook's mark-read icon", it) }.getOrNull()
+        if (rendered == null) item.setIcon(icon)
         update(host)
     }
 
