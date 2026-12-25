@@ -4,6 +4,21 @@
     <string name="xposed_description">让 Outlook 更好用。为 Android 版 Outlook 打造的轻量级 LSPosed 增强模块。</string>
 
     <string name="settings_close">关闭</string>
+    <string name="settings_back">返回</string>
+    <string name="settings_open_failed">无法打开设置，请尝试重启 Outlook。</string>
+    <string name="settings_inbox">收件箱</string>
+    <string name="settings_reading">阅读邮件</string>
+    <string name="settings_off">已关闭</string>
+    <string name="settings_engines">翻译引擎</string>
+    <string name="settings_display">语言识别与显示</string>
+    <string name="settings_storage">存储</string>
+    <string name="settings_default">默认引擎</string>
+    <string name="settings_default_missing">默认引擎 · 未配置</string>
+    <string name="settings_not_configured">未配置</string>
+    <string name="settings_configured">已配置</string>
+    <string name="settings_no_key">无需密钥</string>
+    <string name="settings_save_default">点「保存」后，所有账号都将默认使用此引擎。</string>
+    <string name="settings_confirm_clear">要从本机移除 %1$s 已保存的密钥和配置吗？此操作会影响所有账号。</string>
     <string name="settings_block_ads">收件箱去广告</string>
     <string name="settings_mark_all_read">一键全部已读</string>
     <string name="settings_mark_all_read_summary">有未读邮件时，列表顶部会显示按钮。点按后需确认。</string>

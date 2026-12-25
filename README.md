@@ -27,7 +27,7 @@ original APK untouched.
 | **Bilingual view**             | Show translations below the original paragraphs or display only the translation. Switch views without a new request.   |        101         |
 | **Show translation bar early** | Show the translation bar as soon as the message text is visible, even while images are loading.                        |        101         |
 | **Cache translations**         | Reuse encrypted translations on this device for up to 7 days, even after reopening a message.                          |        101         |
-| **BetterOutlook settings**     | Open **Settings → More → BetterOutlook** to manage features and configure message translation.                         |        101         |
+| **BetterOutlook settings**     | Open **Settings → More → BetterOutlook** for separate feature, translation and translator settings pages.              |        101         |
 
 Marking a folder as read affects the entire folder, including **Focused** and **Other** and messages that haven’t been
 downloaded. In the unified inbox, it applies to all accounts. Outlook can’t undo this action.
@@ -65,8 +65,9 @@ to keep changes to either AI option.
 language preferences, then the system’s, falling back to English if none are supported. To keep a fixed language,
 select its native name from the list. The target language and general translation switches take effect immediately for all
 accounts.
-Tap **Save** only when changing the default translator or its configuration. **Test connection** translates a sample
-using the selected language and current fields. **Close** discards unsaved engine changes.
+Open a translator under **Translators** to edit its settings. **Test connection** translates a sample using the selected
+language and current fields. Tap **Save** in the top bar to save this configuration and make the translator the default.
+Going back discards unsaved edits. If Android recreates the page, re-enter any key you had typed but had not saved.
 Switching to Microsoft Translator preserves both saved keys. Android Keystore protects
 the keys for custom AI and Azure. Leave the key blank to reuse it for the same engine and endpoint. Disabling translation
 keeps your settings. **Clear engine** removes only the selected AI or Azure configuration.
@@ -125,7 +126,7 @@ if Outlook cannot look up the module by package name. English strings live in `r
 `res/values-zh/strings.xml`. After a successful hot reload, newly opened screens read strings from the updated module APK.
 
 On **Xposed API 101**, restart Outlook after each module update. **API 102 or later** supports automatic hot reload.
-Before installing an update, close Outlook’s settings, any open messages and any **Mark all as read**
+Before installing an update, exit BetterOutlook and Outlook settings, any open messages and any **Mark all as read**
 confirmation. Let pending translation requests finish. If the module declines the reload or the previous version lacks
 hot reload support, restart Outlook once.
 
@@ -138,8 +139,8 @@ updates may change the internal methods the module uses.
 2. Enable **BetterOutlook** in LSPosed and confirm that **Microsoft Outlook** is selected in its scope.
 3. Force stop Outlook, then reopen it. **Fix message scrolling** and **Show translation bar early** are off by default.
 
-In Outlook, open **Settings → More → BetterOutlook**. Switches on the main dialog apply immediately to all accounts on this
-device.
+In Outlook, open **Settings → More → BetterOutlook**. Switches on the main page apply immediately to all accounts on this
+device. Settings open in Outlook’s task. If the private Activity is unavailable, the entry tries the original dialogs.
 The toolbar button updates when you change its switch. Ad blocking applies the next time Outlook checks or requests an ad.
 Turn off **Show only unread count for Junk Email** to restore Outlook’s total message count.
 Clearing Outlook’s app data resets all switches.

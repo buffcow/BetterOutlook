@@ -1,17 +1,24 @@
 package io.github.buffcow.betteroutlook.hook.translation.ui.form
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.text.InputType
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.TextView
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.translation.engine.OpenAICompatibleEngine
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.ui.TranslationStatusView
 import io.github.buffcow.betteroutlook.resource.ModuleResources
+import io.github.buffcow.betteroutlook.resource.dp
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
 
 /**
@@ -26,7 +33,7 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
     private val client = settings.translationClient
     private val address = field(
         EditText(owner), R.string.translation_api_url, R.string.translation_api_url_example,
-        InputType.TYPE_TEXT_VARIATION_URI,
+        InputType.TYPE_TEXT_VARIATION_URI, draftName = "address",
     ).apply { setText(saved?.address.orEmpty()) }
     private val key = keyField(
         R.string.translation_api_key, R.string.translation_api_key_hint, R.string.translation_api_key_saved,
@@ -35,16 +42,23 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         contentDescription = strings[R.string.translation_choose_model]
         val icon = owner.outlookResourceId("ic_fluent_chevron_down_20_regular", "drawable")
         setImageResource(if (icon == 0) android.R.drawable.arrow_down_float else icon)
-        imageTintList = key.textColors
+        imageTintList = ColorStateList.valueOf(palette.secondary)
+        background = palette.circleRipple()
     }
     private val model = field(
         AutoCompleteTextView(owner), R.string.translation_model, R.string.translation_model_hint, dropdown = dropdown,
+        draftName = "model",
     ).apply {
         threshold = 1
+        setDropDownBackgroundDrawable(palette.popupBackground(owner))
+        dropDownVerticalOffset = owner.dp(4)
         setText(saved?.model.orEmpty(), false)
     }
     private val modelStatus = TranslationStatusView(owner).apply {
         textSize = 13f
+        collapseEmpty = true
+        clear()
+        setPadding(0, owner.dp(6), 0, 0)
         view.addView(this)
     }
     private val streaming = option(R.string.translation_ai_streaming, saved?.streaming, default = true)
@@ -77,7 +91,7 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         cancelPending()
         if (choices.isNotEmpty()) {
             choices = emptyList()
-            model.setAdapter(ArrayAdapter<String>(owner, android.R.layout.simple_dropdown_item_1line))
+            model.setAdapter(dropdownAdapter(emptyList()))
         }
     }
 
@@ -121,8 +135,25 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
     private fun openDropdown() {
         with(model) {
             if (!isAttachedToWindow || !hasWindowFocus()) return
-            setAdapter(ArrayAdapter(owner, android.R.layout.simple_dropdown_item_1line, choices))
+            setAdapter(dropdownAdapter(choices))
             showDropDown()
         }
     }
+
+    private fun dropdownAdapter(items: List<String>) =
+        object : ArrayAdapter<String>(owner, 0, items) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = (convertView as? TextView) ?: TextView(owner).apply {
+                    minimumHeight = owner.dp(44)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPaddingRelative(owner.dp(16), owner.dp(10), owner.dp(16), owner.dp(10))
+                    textSize = 14.5f
+                    setTextColor(palette.primary)
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                view.text = getItem(position)
+                return view
+            }
+        }
 }

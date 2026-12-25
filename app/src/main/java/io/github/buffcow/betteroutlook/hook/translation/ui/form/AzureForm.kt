@@ -20,7 +20,7 @@ internal class AzureForm(owner: Activity, settings: FeatureSettings, strings: Mo
         R.string.translation_azure_key, R.string.translation_azure_key_hint, R.string.translation_azure_key_saved,
     )
     private val region = field(
-        EditText(owner), R.string.translation_azure_region, R.string.translation_azure_region_hint,
+        EditText(owner), R.string.translation_azure_region, R.string.translation_azure_region_hint, draftName = "region",
     ).apply { setText(saved?.region.orEmpty()) }
 
     override fun snapshot(): () -> AzureTranslatorEngine {

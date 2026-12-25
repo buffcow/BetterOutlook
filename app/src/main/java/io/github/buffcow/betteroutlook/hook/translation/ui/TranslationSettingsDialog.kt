@@ -18,10 +18,7 @@ import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings.TranslationChange
 import io.github.buffcow.betteroutlook.hook.settings.NativeSettingsRows
-import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
-import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
-import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.ui.form.EngineForm
 import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.dp
@@ -39,39 +36,36 @@ internal class TranslationSettingsDialog(
     private val owner: Activity,
     private val settings: FeatureSettings,
     private val controls: NativeSettingsRows,
-    private val refresh: (TranslationChange) -> Unit,
+    refresh: (TranslationChange) -> Unit,
 ) {
     private val strings = ModuleResources.from(owner)
+    private val actions = TranslationSettingsActions(owner, settings, strings, refresh, ::setBusy)
     private val forms = EngineForm.createAll(owner, settings, strings)
     private var selectedProvider = settings.translationProvider
     private val selectedForm get() = forms[selectedProvider]
     private val enabled = controls.SwitchRow(owner, strings[R.string.translation_enable], settings.translationEnabled) {
-        settings.translationEnabled = it
+        actions.enable(it)
         if (!it) selectedForm?.cancelPending()
         updateForm()
-        refresh(TranslationChange.REBIND)
     }
     private val hideSameLanguage = controls.SwitchRow(
         owner, strings[R.string.translation_hide_same_language], settings.hideSameLanguageBar,
         strings[R.string.translation_hide_same_language_summary],
     ) {
-        settings.hideSameLanguageBar = it
-        refresh(TranslationChange.REBIND)
+        actions.hideSameLanguage(it)
     }.apply { isEnabled = settings.detectMessageLanguage }
     private val detectLanguage = controls.SwitchRow(
         owner, strings[R.string.translation_detect_language], settings.detectMessageLanguage,
         strings[R.string.translation_detect_language_summary],
     ) {
-        settings.detectMessageLanguage = it
+        actions.detect(it)
         hideSameLanguage.isEnabled = it
-        if (hideSameLanguage.isChecked) refresh(TranslationChange.REBIND)
     }
     private val earlyBar = controls.SwitchRow(
         owner, strings[R.string.translation_show_bar_early], settings.showTranslationBarEarly,
         strings[R.string.translation_show_bar_early_summary],
     ) {
-        settings.showTranslationBarEarly = it
-        refresh(TranslationChange.BAR_TIMING)
+        actions.showEarly(it)
     }
     private val form = LinearLayout(owner).apply {
         orientation = LinearLayout.VERTICAL
@@ -92,15 +86,13 @@ internal class TranslationSettingsDialog(
     private val bilingual = controls.SwitchRow(
         owner, strings[R.string.translation_default_bilingual], settings.bilingual,
     ) {
-        settings.bilingual = it
-        refresh(TranslationChange.DISPLAY_MODE)
+        actions.bilingual(it)
     }
     private val cache = controls.SwitchRow(
         owner, strings[R.string.translation_cache], settings.cacheTranslations,
         strings[R.string.translation_cache_summary],
     ) {
-        settings.cacheTranslations = it
-        if (!it) TranslationCache.invalidatePending()
+        actions.cache(it)
     }
     private val switches = listOf(enabled, detectLanguage, hideSameLanguage, earlyBar, bilingual, cache)
     private val notice = TextView(owner).apply { textSize = 13f }
@@ -109,10 +101,9 @@ internal class TranslationSettingsDialog(
         display(settings.translationTarget)
         button.setOnClickListener {
             show(settings.translationTarget) { language ->
-                settings.translationTarget = language
+                actions.target(language)
                 display(language)
                 status.clear()
-                refresh(TranslationChange.REBIND)
             }
         }
     }
@@ -120,16 +111,10 @@ internal class TranslationSettingsDialog(
     private val test = actionButton(R.string.translation_test) { submit(testOnly = true) }
     private val save = actionButton(R.string.translation_save) { submit(testOnly = false) }
     private val clearCache = actionButton(R.string.translation_clear_cache) {
-        val context = owner.applicationContext
-        runTask(R.string.translation_clearing_cache, cacheStatus, {
-            runCatching { TranslationCache.clear(context) }.isSuccess
-        }) { cleared ->
-            if (cleared) cacheStatus.success(strings[R.string.translation_cache_cleared])
-            else cacheStatus.failure(strings[R.string.translation_cache_clear_failed])
-        }
+        selectedForm?.cancelPending()
+        actions.clearCache(cacheStatus)
     }
     private lateinit var dialog: AlertDialog
-    private var task: TranslationClient.Task? = null
 
     private fun statusView() = TranslationStatusView(owner).apply {
         setPadding(0, owner.dp(6), 0, owner.dp(6))
@@ -236,7 +221,7 @@ internal class TranslationSettingsDialog(
                 controls.attachDialogOwners(owner, decorView)
             }
             setOnDismissListener {
-                task?.cancel()
+                actions.cancel()
                 targetPicker.dispose()
                 switches.forEach { it.dispose() }
                 forms.values.forEach { it.dispose() }
@@ -245,9 +230,8 @@ internal class TranslationSettingsDialog(
             show()
             getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val fields = selectedForm ?: return@setOnClickListener
-                settings.clearTranslation(fields.provider)
-                fields.onCleared()
-                engineUpdated(R.string.translation_clear_success)
+                actions.clear(fields, status)
+                updateForm()
                 // The dialog button is reachable even when the feedback is below the viewport.
                 content.post { content.smoothScrollTo(0, page.height) }
             }
@@ -269,61 +253,14 @@ internal class TranslationSettingsDialog(
     }
 
     fun dismiss() {
-        task?.cancel()
+        actions.cancel()
         selectedForm?.cancelPending()
         if (::dialog.isInitialized) dialog.dismiss()
     }
 
     private fun submit(testOnly: Boolean) {
-        if (task != null || !enabled.isChecked) return
-        val provider = selectedProvider
-        val resolved = settings.translationTarget ?: TranslationLanguage.automatic(owner)
-        val buildEngine = selectedForm?.snapshot()
-        val progress = if (testOnly) R.string.translation_testing else R.string.translation_saving
-        runTask(progress, status, {
-            val engine = buildEngine?.invoke() ?: checkNotNull(settings.translationEngine(provider))
-            if (testOnly) {
-                val sample = if (resolved == TranslationLanguage.ENGLISH) "Bonjour !" else "Hello, how are you?"
-                engine.translate(this, listOf(sample), resolved)
-            }
-            engine
-        }) { engine ->
-            if (testOnly) {
-                status.success(strings[R.string.translation_test_success])
-            } else {
-                settings.saveTranslationEngine(engine)
-                selectedForm?.onSaved()
-                engineUpdated(R.string.translation_save_success)
-            }
-        }
-    }
-
-    private fun engineUpdated(@StringRes message: Int) {
-        updateForm()
-        refresh(TranslationChange.REBIND)
-        status.success(strings[message])
-    }
-
-    private fun <T> runTask(
-        @StringRes progress: Int,
-        feedback: TranslationStatusView,
-        work: TranslationClient.Task.() -> T,
-        onSuccess: (T) -> Unit,
-    ) {
-        if (task != null) return
-        selectedForm?.cancelPending()
-        setBusy(true)
-        cacheStatus.visibility = if (feedback === cacheStatus) View.VISIBLE else View.GONE
-        feedback.info(strings[progress])
-        task = settings.translationClient.submit(work) completed@{ result ->
-            task = null
-            if (!dialog.isShowing || owner.run { isDestroyed || isFinishing }) return@completed
-            setBusy(false)
-            result.fold(
-                onSuccess = onSuccess,
-                onFailure = { feedback.failure(TranslationClient.failure(it).description(strings)) },
-            )
-        }
+        cacheStatus.visibility = View.GONE
+        actions.submit(selectedProvider, selectedForm, testOnly, status, ::updateForm)
     }
 
     private fun setBusy(busy: Boolean) {

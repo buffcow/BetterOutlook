@@ -16,12 +16,15 @@ import java.lang.reflect.Proxy
  * <p>Create on 2026/12/21 17:38</p>
  */
 internal class OutlookCompose(loader: ClassLoader, unitType: Class<*>) {
-    private val composeView = loader.loadClass("androidx.compose.ui.platform.ComposeView")
-    private val create = composeView.getConstructor(Context::class.java, AttributeSet::class.java)
-    private val setContent = composeView.findMethod("setContent", 1)
-    private val disposeComposition = composeView.findMethod("disposeComposition")
-    private val theme = loader.loadClass("com.microsoft.office.outlook.uicomposekit.theme.OutlookThemeKt")
-        .findMethod("OutlookTheme", 3)
+    // The settings list entry needs only callback adapters when the Activity proxy is available.
+    private val composeView by lazy { loader.loadClass("androidx.compose.ui.platform.ComposeView") }
+    private val create by lazy { composeView.getConstructor(Context::class.java, AttributeSet::class.java) }
+    private val setContent by lazy { composeView.findMethod("setContent", 1) }
+    private val disposeComposition by lazy { composeView.findMethod("disposeComposition") }
+    private val theme by lazy {
+        loader.loadClass("com.microsoft.office.outlook.uicomposekit.theme.OutlookThemeKt")
+            .findMethod("OutlookTheme", 3)
+    }
 
     // Outlook ships its own Kotlin runtime. Discover its Unit singleton and function types
     // from the compiled dialog instead of passing module lambdas across class loaders.

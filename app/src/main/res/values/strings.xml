@@ -4,6 +4,21 @@
     <string name="xposed_description">Make Outlook better. A lightweight LSPosed module for Outlook on Android.</string>
 
     <string name="settings_close">Close</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_open_failed">Couldn’t open settings. Try restarting Outlook.</string>
+    <string name="settings_inbox">Inbox</string>
+    <string name="settings_reading">Reading mail</string>
+    <string name="settings_off">Off</string>
+    <string name="settings_engines">Translators</string>
+    <string name="settings_display">Language detection and display</string>
+    <string name="settings_storage">Storage</string>
+    <string name="settings_default">Default</string>
+    <string name="settings_default_missing">Default · Not set up</string>
+    <string name="settings_not_configured">Not set up</string>
+    <string name="settings_configured">Configured</string>
+    <string name="settings_no_key">No key required</string>
+    <string name="settings_save_default">Tap Save to use this translator by default for all accounts.</string>
+    <string name="settings_confirm_clear">Remove the saved key and settings for %1$s from this device? This affects all accounts.</string>
     <string name="settings_block_ads">Block inbox ads</string>
     <string name="settings_mark_all_read">Mark all as read</string>
     <string name="settings_mark_all_read_summary">Shows a toolbar button only when there’s unread mail. Tap it to review and confirm.</string>

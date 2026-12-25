@@ -9,6 +9,7 @@ import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.HookInstaller
 import io.github.buffcow.betteroutlook.hook.HookRegistry
 import io.github.buffcow.betteroutlook.hook.OutlookCompose
+import io.github.buffcow.betteroutlook.hook.activity.ActivityProxyHook
 import io.github.buffcow.betteroutlook.logDebug
 import io.github.buffcow.betteroutlook.logError
 import io.github.buffcow.betteroutlook.resource.ModuleResources
@@ -32,15 +33,25 @@ internal class SettingsHook(
     private val refreshTranslation: (FeatureSettings.TranslationChange) -> Unit,
 ) : HookInstaller() {
     private val entries = WeakHashMap<Activity, Any>()
+    private val pages = SettingsPages(settings, refreshToolbar, refreshFolders, refreshTranslation)
+    private val proxy = ActivityProxyHook(hooks, pages.routes())
     private var stopped = false
 
     override fun install() = with(loader) {
+        // Install before resolving the entry so Android can also recreate pages directly.
+        runCatching(proxy::install).onFailure { logError("Settings Activity proxy unavailable", it) }
         val click = loadClass("${PACKAGE}ui.SettingsListLayoutKt")
             .findMethod($$"SettingsListLayout$lambda$2$0$0$1$7$0", 2)
         val compose = OutlookCompose(loader, click.returnType)
-        val dialog = NativeSettingsDialog(
-            loader, compose, SettingsTargets(loader, resolver), settings, refreshToolbar, refreshFolders, refreshTranslation,
-        )
+        // Resolve fallback descriptors while the startup resolver is still open. A change to
+        // Outlook's dialog implementation must never prevent the Activity entry from working.
+        val fallback = runCatching { SettingsTargets(loader, resolver) }
+            .onFailure { logError("Settings dialog fallback unavailable", it) }.getOrNull()
+        val dialog = lazy {
+            NativeSettingsDialog(
+                loader, compose, checkNotNull(fallback), settings, refreshToolbar, refreshFolders, refreshTranslation,
+            )
+        }
         val destroy = loadClass("com.microsoft.office.outlook.ui.settings.SettingsActivityV2")
             .findMethod("onMAMDestroy")
         val localActivity = loadClass("${PACKAGE}hosts.SettingsHostKt")
@@ -74,7 +85,7 @@ internal class SettingsHook(
 
         hooks.intercept("settings.destroy", destroy) { chain ->
             val owner = chain.thisObject as Activity
-            dialog.dismiss(owner)
+            if (dialog.isInitialized()) dialog.value.dismiss(owner)
             try {
                 chain.proceed()
             } finally {
@@ -89,7 +100,9 @@ internal class SettingsHook(
             if (owner == null) {
                 chain.proceed()
             } else {
-                runCatching { dialog.show(owner) }
+                runCatching {
+                    if (!proxy.start(owner, SettingsPages.MAIN)) dialog.value.show(owner)
+                }
                     .onFailure { logError("Unable to show BetterOutlook settings", it) }
                 compose.unit
             }
@@ -121,7 +134,7 @@ internal class SettingsHook(
     // The screen remembers our title callback even after the dialog closes. Do not allow a new
     // entry between the reload check and stopping the other hooks, or stop either one on refusal.
     fun stopIfIdle(stopOthers: () -> Boolean): Boolean = synchronized(entries) {
-        if (entries.isNotEmpty() || !stopOthers()) return@synchronized false
+        if (entries.isNotEmpty() || !proxy.stopIfIdle(stopOthers)) return@synchronized false
         stopped = true
         true
     }
