@@ -26,7 +26,7 @@
     <string name="translation_detect_language">自动识别邮件语言</string>
     <string name="translation_detect_language_summary">调用系统文本分类服务识别部分正文，支持情况和准确率因系统而异。</string>
     <string name="translation_hide_same_language">隐藏同语言邮件的翻译栏</string>
-    <string name="translation_hide_same_language_summary">仅在确认正文与目标语言相同时隐藏。识别失败或无法区分简繁中文时仍显示翻译栏。</string>
+    <string name="translation_hide_same_language_summary">仅在确认正文与目标语言相同时隐藏。识别失败或无法区分简繁中文时仍显示翻译栏。展开收发件人详情可临时显示翻译栏，收起后恢复自动判断。</string>
     <string name="translation_show_bar_early">提前显示翻译栏</string>
     <string name="translation_show_bar_early_summary">正文可读时就显示翻译栏，无需等待图片加载完成。</string>
     <string name="translation_cache">缓存译文</string>

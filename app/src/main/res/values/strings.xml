@@ -26,7 +26,7 @@
     <string name="translation_detect_language">Detect message language</string>
     <string name="translation_detect_language_summary">Uses Android’s text classifier on a sample of the message. Support and accuracy vary by device.</string>
     <string name="translation_hide_same_language">Hide the bar for matching languages</string>
-    <string name="translation_hide_same_language_summary">Hide the translation bar only when the message matches the target language. Keep it visible if detection fails or the Chinese script is unclear.</string>
+    <string name="translation_hide_same_language_summary">Hide the bar only when the message matches the target language. It stays visible if detection fails or the Chinese script is unclear. Expand sender and recipient details to show the bar temporarily. Collapse them to restore automatic visibility.</string>
     <string name="translation_show_bar_early">Show translation bar early</string>
     <string name="translation_show_bar_early_summary">Show the bar as soon as the text is visible, even while images are loading.</string>
     <string name="translation_cache">Cache translations</string>

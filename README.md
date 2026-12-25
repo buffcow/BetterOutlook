@@ -21,6 +21,7 @@ original APK untouched.
 | **Target language**            | Follow Outlook’s language, choose a fixed language for all accounts or change it for one message.                      |        101         |
 | **Detect message language**    | Use Android’s text classifier to identify the language of a message from a sample of its body.                         |        101         |
 | **Hide the translation bar**   | Hide the bar when the message language matches the target. Simplified and Traditional Chinese count as different.      |        101         |
+| **Reveal the translation bar** | Expand sender and recipient details to show a hidden bar temporarily. Collapse them to restore automatic visibility.   |        101         |
 | **Microsoft Translator**       | Translate messages with the default engine without entering an API key.                                                |        101         |
 | **Bilingual view**             | Show translations below the original paragraphs or display only the translation. Switch views without a new request.   |        101         |
 | **Show translation bar early** | Show the translation bar as soon as the message text is visible, even while images are loading.                        |        101         |
@@ -59,6 +60,11 @@ matching languages**. Both switches are off by default. BetterOutlook checks
 the message only when both are on. Detection depends on Android’s text classifier and does not contact your
 translation provider. If detection fails, times out or gives an uncertain result, the bar stays visible.
 This includes cases where Android cannot distinguish Simplified from Traditional Chinese.
+
+If the bar is hidden, expand sender and recipient details to show it temporarily. Collapsing the details hides it
+again. During translation or while viewing a translation, the bar stays available until you cancel or show the
+original. Toggling details neither starts a translation nor restarts language detection. The current reading session
+reuses the detection result without storing the text sample. Reopening the message starts a fresh check.
 
 Tap the language name or its arrow above a message to change the target for that message only. Tap **Translate**
 to start. You can cancel or retry a request. Use **…** to switch between **Translation only** and **Bilingual**

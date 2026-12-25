@@ -3,6 +3,7 @@ package io.github.buffcow.betteroutlook.hook.translation
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.webkit.WebView
@@ -46,7 +47,7 @@ internal class MailTranslationHook(
     private val settings: FeatureSettings,
 ) : HookInstaller() {
     private val main = Handler(Looper.getMainLooper())
-    private val attached = WeakHashMap<WebView, Unit>()
+    private val attached = WeakHashMap<WebView, Reading>()
     private val sessions = mutableMapOf<WebView, Session>()
     private lateinit var renderer: Renderer
     private var callbacks = 0
@@ -54,13 +55,22 @@ internal class MailTranslationHook(
 
     private data class Message(val account: Any, val id: Any, val run: String)
 
+    // A completed but inconclusive check is distinct from an unread message. Never retain the sample.
+    private class Detection(val message: Message, val source: TranslationLanguage?)
+
+    // Survives a script rebind, but not a detach or reuse of Outlook's cached WebView.
+    private class Reading {
+        var revealed: Message? = null
+        var detection: Detection? = null
+    }
+
     private class Outcome(
         val work: TranslationWork,
         val values: TranslationScript.Values?,
         val failure: TranslationFailure?,
     )
 
-    private enum class BarState { UNBOUND, CHECKING, HIDDEN, SHOWN }
+    private enum class BarState { UNBOUND, HIDDEN, SHOWN }
 
     private inner class Renderer(type: Class<*>) {
         private val state = type.findMethod("getCurrentState")
@@ -86,6 +96,12 @@ internal class MailTranslationHook(
                 "Visible" -> if (!allowVisible) return null
                 else -> return null
             }
+            return renderKey(view)
+        }
+
+        // The header may be tapped while the body is still loading. This key alone never
+        // authorizes showing a bar. current() checks eligibility again before binding it.
+        fun renderKey(view: WebView): Message? {
             return Message(
                 account.invokeUnwrapped(view) ?: return null,
                 message.invokeUnwrapped(view) ?: return null,
@@ -115,10 +131,10 @@ internal class MailTranslationHook(
         val type = loader.loadClass("com.microsoft.office.outlook.renderer.webview.MessageRenderingWebViewV2")
         renderer = Renderer(type)
 
-        fun observe(id: String, target: Method) {
+        fun observe(id: String, target: Method, endReading: Boolean = false) {
             hooks.intercept("mail.translation.$id", target) { chain ->
                 val result = chain.proceed()
-                (chain.thisObject as? WebView)?.let { schedule(it) }
+                (chain.thisObject as? WebView)?.let { schedule(it, endReading = endReading) }
                 result
             }
         }
@@ -126,9 +142,9 @@ internal class MailTranslationHook(
         // Reconcile after the ViewGroup finishes attaching/detaching its children. Cached
         // messages may already be complete when attached and never fire another render event.
         with(type) {
-            observe("detach", findMethod("onDetachedFromWindow"))
-            observe("destroy", findMethod("destroy"))
-            observe("reuse", findMethod("prepareForReuse", 1))
+            observe("detach", findMethod("onDetachedFromWindow"), endReading = true)
+            observe("destroy", findMethod("destroy"), endReading = true)
+            observe("reuse", findMethod("prepareForReuse", 1), endReading = true)
             observe("render", findMethod("render", 5))
             observe("copy", findMethod("updateCopyAllowed", 1))
             observe("preRender", findMethod("setIsForPreRendering", 1))
@@ -142,7 +158,42 @@ internal class MailTranslationHook(
             val source = loader.loadClass("com.microsoft.office.outlook.android.emailrenderer.ui.HeightChangeSource")
             observe("renderPass", type.findMethod("onRenderingPass", Integer.TYPE, source))
         }.onFailure { logError("Early message translation unavailable", it) }
+        runCatching {
+            val headerType = loader.loadClass("com.acompli.acompli.ui.conversation.v3.views.MessageHeaderView")
+            hooks.intercept("mail.translation.expandDetails", headerType.findMethod("onClick", View::class.java)) { chain ->
+                val header = chain.thisObject as? ViewGroup
+                // Outlook also expands details during some automatic binds. Only a user's
+                // collapsed-to-expanded click should override language detection.
+                val details = header?.run {
+                    val id = context.outlookResourceId("expanded_header", "id")
+                    if (id == 0) null else findViewById<View>(id)
+                }
+                val before = details?.visibility
+                val result = chain.proceed()
+                if (details != null && before != details.visibility) {
+                    runCatching { onDetailsChanged(header, details.visibility == View.VISIBLE) }
+                        .onFailure { logError("Unable to update message translation visibility", it) }
+                }
+                result
+            }
+        }.onFailure { logError("Message details translation shortcut unavailable", it) }
         logDebug("Installed inline message translation")
+    }
+
+    @Synchronized
+    private fun onDetailsChanged(header: ViewGroup, expanded: Boolean) {
+        if (stopped) return
+        if (expanded && (!settings.translationEnabled || !settings.detectMessageLanguage ||
+                    !settings.hideSameLanguageBar)
+        ) return
+        // Both Outlook message layouts put the header and body in the same vertical column.
+        // Never look up the first message in the conversation or inspect recipient text.
+        val column = header.parent as? LinearLayout ?: return
+        for ((view, reading) in attached) {
+            if (!view.isAttachedToWindow || bodyOf(view)?.parent !== column) continue
+            reading.revealed = if (expanded) renderer.renderKey(view) else null
+            schedule(view)
+        }
     }
 
     @Synchronized
@@ -162,8 +213,10 @@ internal class MailTranslationHook(
     }
 
     @Synchronized
-    private fun schedule(view: WebView, delay: Long = 0L) {
+    private fun schedule(view: WebView, delay: Long = 0L, endReading: Boolean = false) {
         if (stopped) return
+        // A fast reattach can replace the queued detach callback before it runs.
+        if (endReading) attached.remove(view)
         main.removeCallbacksAndMessages(view)
         main.postDelayed({ reconcile(view) }, view, delay)
     }
@@ -173,20 +226,24 @@ internal class MailTranslationHook(
         if (stopped) return
         runCatching {
             val active = view.isAttachedToWindow && !renderer.destroyed(view)
-            if (active) attached[view] = Unit else attached.remove(view)
-            val engine = if (active && settings.translationEnabled) settings.translationEngine() else null
+            if (!active) {
+                attached.remove(view)
+                return remove(view)
+            }
+            val reading = attached.getOrPut(view) { Reading() }
+            val engine = if (settings.translationEnabled) settings.translationEngine() else null
             val body = if (engine != null) bodyOf(view) else null
             val message = if (body != null) renderer.current(view) else null
             val previous = sessions[view]
             if (previous != null) {
-                if (previous.message == message && previous.body === body) {
+                if (previous.reading === reading && previous.message == message && previous.body === body) {
                     previous.onRenderPass()
                     return
                 }
                 remove(view)
             }
             if (message == null || body == null || engine == null) return
-            val session = Session(view, body, message, engine)
+            val session = Session(view, body, message, reading, engine)
             sessions[view] = session
             session.bind()
         }.onFailure {
@@ -212,11 +269,17 @@ internal class MailTranslationHook(
         val view: WebView,
         val body: ViewGroup,
         val message: Message,
+        val reading: Reading,
         private var engine: TranslationEngine,
     ) {
         private val script = TranslationScript()
         private val bar by lazy(LazyThreadSafetyMode.NONE) { TranslationBar(body.context) }
         private var barState = BarState.UNBOUND
+
+        // Header visibility and language detection are independent. A temporary reveal never
+        // cancels the current sample, restarts its deadline or invalidates its result.
+        private var checkingLanguage = false
+        private var hideWhenCollapsed = false
         private val detectionTimeout = Runnable { finishDetection(null, timedOut = true) }
         private val detectionRetry = Runnable { retryDetection() }
         private var retriedDetection = false
@@ -224,6 +287,7 @@ internal class MailTranslationHook(
         private var request: TranslationClient.Task? = null
         private var detection: TranslationClient.Task? = null
         private var target = settings.translationTarget ?: TranslationLanguage.automatic(body.context)
+        private val detectionTarget = target
         private var bilingual = settings.bilingual
         private var pendingMode: Boolean? = null
 
@@ -280,7 +344,14 @@ internal class MailTranslationHook(
                 }
                 if (result != "1") return@evaluate remove(view)
                 if (barState == BarState.UNBOUND && settings.detectMessageLanguage && settings.hideSameLanguageBar) {
-                    sampleLanguage()
+                    barState = BarState.HIDDEN
+                    val cached = reading.detection
+                    if (cached != null && cached.message == message) {
+                        applyDetection(cached.source)
+                    } else {
+                        sampleLanguage()
+                        if (barState == BarState.HIDDEN && reading.revealed == message) showBar()
+                    }
                 } else {
                     showBar()
                 }
@@ -304,8 +375,23 @@ internal class MailTranslationHook(
             with(column) { addView(bar, indexOfChild(body), params) }
         }
 
+        private fun detachBar() = with(bar) {
+            dispose()
+            (parent as? ViewGroup)?.removeView(this)
+        }
+
+        private fun restoreCollapsedBar(): Boolean {
+            if (barState != BarState.SHOWN || !hideWhenCollapsed) return false
+            // Keep Cancel and Show original accessible until the message is back to idle.
+            if (reading.revealed == message || busy || request != null || translations != null) return false
+            detachBar()
+            barState = BarState.HIDDEN
+            return true
+        }
+
         private fun sampleLanguage() {
-            barState = BarState.CHECKING
+            checkingLanguage = true
+            hideWhenCollapsed = true
             // Cover both sampling and classification. Render passes cancel jobs tagged with the view,
             // so this deadline belongs to the session and cannot be extended by image reflows.
             main.postDelayed(detectionTimeout, DETECTION_TIMEOUT_MS)
@@ -316,20 +402,24 @@ internal class MailTranslationHook(
             runCatching {
                 sampledEarly = renderer.visible(view)
                 evaluateInSession(script.sample()) { value ->
-                    if (barState != BarState.CHECKING) return@evaluateInSession
+                    if (!checkingLanguage) return@evaluateInSession
                     runCatching { detectLanguage(value) }.onFailure { finishDetection(null) }
                 }
             }.onFailure { finishDetection(null) }
         }
 
         private fun retryDetection(): Unit = synchronized(this@MailTranslationHook) {
-            if (barState != BarState.CHECKING || sessions[view] !== this) return
+            if (!checkingLanguage || sessions[view] !== this) return
             runCatching {
                 if (!current()) return rebind()
+                // An expanded header allows translation before detection finishes. Never reset
+                // the script underneath an extraction, a request or a displayed translation.
+                if (busy || request != null || translations != null) return finishDetection(null)
+                if (barState == BarState.SHOWN) return readSample()
                 // Outlook may have replaced the placeholder root since the first sample.
                 // Re-establish the document token before sampling, while the bar is still hidden.
                 evaluateInSession(script.bind()) { result ->
-                    if (barState != BarState.CHECKING) return@evaluateInSession
+                    if (!checkingLanguage) return@evaluateInSession
                     if (result == "1") readSample() else finishDetection(null)
                 }
             }.onFailure { finishDetection(null) }
@@ -350,6 +440,7 @@ internal class MailTranslationHook(
         }
 
         private fun cancelDetection() {
+            checkingLanguage = false
             main.removeCallbacks(detectionTimeout)
             main.removeCallbacks(detectionRetry)
             detection?.cancel()
@@ -361,26 +452,36 @@ internal class MailTranslationHook(
             timedOut: Boolean = false,
         ): Unit = synchronized(this@MailTranslationHook) {
             // Decide once. Never withdraw a visible bar because of a late result.
-            if (barState != BarState.CHECKING || sessions[view] !== this) return
+            if (!checkingLanguage || sessions[view] !== this) return
             runCatching {
                 if (!current()) return rebind()
                 // Retry an inconclusive sample or a non-match taken before rendering completed.
                 // Keep the original timeout so a slow classifier cannot postpone the bar indefinitely.
-                if (!timedOut && !retriedDetection && (source == null || (sampledEarly && source != target))) {
+                if (!timedOut && !retriedDetection && (source == null || (sampledEarly && source != detectionTarget))) {
                     retriedDetection = true
                     main.postDelayed(detectionRetry, DETECTION_RETRY_MS)
                     return
                 }
                 cancelDetection()
                 if (timedOut) logDebug("Message language detection timed out, showing translation bar")
-                if (source == target) barState = BarState.HIDDEN else showBar()
+                reading.detection = Detection(message, source)
+                applyDetection(source)
             }.onFailure {
                 remove(view)
                 logError("Unable to bind message translation", it)
             }
         }
 
-        private fun current(): Boolean = sessions[view] === this && settings.translationEnabled &&
+        private fun applyDetection(source: TranslationLanguage?) {
+            hideWhenCollapsed = source == detectionTarget
+            if (barState == BarState.SHOWN) {
+                restoreCollapsedBar()
+            } else if (!hideWhenCollapsed || reading.revealed == message) {
+                showBar()
+            }
+        }
+
+        private fun current(): Boolean = sessions[view] === this && attached[view] === reading && settings.translationEnabled &&
                 view.isAttachedToWindow && bodyOf(view) === body && renderer.current(view) == message
 
         private fun updateBar() {
@@ -397,8 +498,15 @@ internal class MailTranslationHook(
             }
             when (barState) {
                 BarState.UNBOUND -> return bind()
-                BarState.CHECKING, BarState.HIDDEN -> return
-                BarState.SHOWN -> if (bar.parent == null) return bind()
+                BarState.HIDDEN -> {
+                    if (reading.revealed == message) showBar()
+                    return
+                }
+
+                BarState.SHOWN -> {
+                    if (restoreCollapsedBar()) return
+                    if (bar.parent == null) return bind()
+                }
             }
             if (translations == null) return
             // A pass can replace Outlook's layout height even if every text node survived.
@@ -422,7 +530,11 @@ internal class MailTranslationHook(
             work = null
             failed = null
             changed = false
-            if (translations == null) updateBar() else display(null)
+            if (translations == null) {
+                if (!restoreCollapsedBar()) updateBar()
+            } else {
+                display(null) { restoreCollapsedBar() }
+            }
         }
 
         private fun openOptions() {
@@ -532,7 +644,7 @@ internal class MailTranslationHook(
                             with(result.getOrThrow()) {
                                 this@Session.work = work
                                 failed = failure
-                                if (values != null) display(values) else updateBar()
+                                if (values != null) display(values) else if (!restoreCollapsedBar()) updateBar()
                             }
                         }
                     }
@@ -647,10 +759,7 @@ internal class MailTranslationHook(
             pendingFinish = null
             work = null
             translations = null
-            if (barState == BarState.SHOWN) with(bar) {
-                dispose()
-                (parent as? ViewGroup)?.removeView(this)
-            }
+            if (barState == BarState.SHOWN) detachBar()
             if (renderer.destroyed(view)) return
             view.evaluateJavascript(script.release(), null)
             renderer.restoreHeight(view, message, originalHeight)
