@@ -7,6 +7,7 @@ import android.text.Layout
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.Menu
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -21,7 +22,6 @@ import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailu
 import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.dp
 import io.github.buffcow.betteroutlook.resource.outlookColor
-import io.github.buffcow.betteroutlook.resource.outlookErrorColor
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
 import kotlin.math.ceil
 
@@ -39,8 +39,19 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         val style = context.outlookResourceId("TextAppearance.Outlook.Body2", "style")
         if (style != 0) setTextAppearance(style) else textSize = 14f
     }
-    private val normalColors = label.textColors
-    private val errorColors = context.outlookErrorColor?.let { ColorStateList.valueOf(it) } ?: normalColors
+    private var engineTitle = ""
+    private val feedback = TranslationStatusView(context).apply {
+        visibility = GONE
+        textSize = 13f
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        setPaddingRelative(context.dp(14), 0, context.dp(14), context.dp(10))
+        setLineSpacing(context.dp(2).toFloat(), 1f)
+        val icon = context.outlookResourceId("ic_fluent_error_circle_20_regular", "drawable")
+        if (icon != 0) {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            compoundDrawablePadding = context.dp(10)
+        }
+    }
     private val targetPicker = LanguagePicker(context, strings, allowAutomatic = false)
     private val action = context.translationButton("TextAppearance.Outlook.Body2Strong", padding = 8).apply {
         setTextColor(accent)
@@ -70,19 +81,26 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     private var popup: PopupMenu? = null
 
     init {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        isBaselineAligned = false
-        minimumHeight = context.dp(48)
-        setPaddingRelative(context.dp(12), 0, 0, 0)
+        orientation = VERTICAL
         background = GradientDrawable().apply {
             cornerRadius = context.dp(8).toFloat()
             setColor(accent.withAlpha(18))
         }
 
+        // Give feedback the full width below the controls. Its length must never change
+        // the language picker's position or the button widths.
+        val controls = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
+            minimumHeight = context.dp(48)
+            setPaddingRelative(context.dp(12), 0, 0, 0)
+        }
+        addView(controls, MATCH_PARENT, WRAP_CONTENT)
+        addView(feedback, MATCH_PARENT, WRAP_CONTENT)
         val icon = context.outlookResourceId("ic_fluent_local_language_24_regular", "drawable")
         if (icon != 0) {
-            addView(ImageView(context).apply {
+            controls.addView(ImageView(context).apply {
                 setImageResource(icon)
                 imageTintList = ColorStateList.valueOf(accent)
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -105,6 +123,11 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val available = MeasureSpec.getSize(widthMeasureSpec)
                 val stacked = label.textWidth() + separator.textWidth() + targetPicker.button.textWidth() > available
+                // On narrow screens align the engine with the text inside the language button.
+                with(label.layoutParams as LayoutParams) {
+                    marginStart = if (stacked) targetPicker.button.paddingStart else 0
+                    topMargin = if (stacked) context.dp(8) else 0
+                }
                 orientation = if (stacked) VERTICAL else HORIZONTAL
                 separator.visibility = if (stacked) GONE else VISIBLE
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -114,14 +137,16 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
                 minWidth.toFloat(), Layout.getDesiredWidth(text, paint) + compoundPaddingLeft + compoundPaddingRight,
             )
         }
-        addView(details, LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(action, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        // Batch digits occupy the disabled menu's fixed slot. Never measure them as part
-        // of the engine label, which could stack the language picker halfway through a job.
-        addView(FrameLayout(context).apply {
-            addView(options)
-            addView(counter)
-        }, context.dp(48), context.dp(48))
+        with(controls) {
+            addView(details, LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(action, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            // Batch digits occupy the disabled menu's fixed slot. Never measure them as part
+            // of the engine label, which could stack the language picker halfway through a job.
+            addView(FrameLayout(context).apply {
+                addView(options)
+                addView(counter)
+            }, context.dp(48), context.dp(48))
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -140,15 +165,16 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     fun display(provider: TranslationProvider<*>, target: TranslationLanguage, translated: Boolean) {
         targetPicker.display(target)
         with(strings) {
+            engineTitle = get(provider.title)
             with(label) {
                 val widest = maxOf(
-                    Layout.getDesiredWidth(strings[provider.title], paint),
+                    Layout.getDesiredWidth(engineTitle, paint),
                     Layout.getDesiredWidth(strings[R.string.translation_loading], paint),
                 )
                 minWidth = ceil(widest).toInt() + compoundPaddingLeft + compoundPaddingRight
             }
             val button = if (translated) R.string.translation_show_original else R.string.translation_translate
-            show(get(provider.title), get(button))
+            show(engineTitle, get(button))
         }
     }
 
@@ -244,21 +270,28 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
     fun failure(error: TranslationFailure, partial: Boolean = false) {
         val detail = error.description(strings)
         val message = if (partial) strings.getString(R.string.translation_partial, detail) else detail
-        show(message, strings[R.string.translation_retry], errorColors)
+        show(engineTitle, strings[R.string.translation_retry], message)
     }
 
-    private fun show(title: String, button: String, labelColors: ColorStateList = normalColors) {
+    private fun show(title: String, button: String, message: String? = null) {
         counter.visibility = GONE
         with(options) {
             visibility = VISIBLE
             isEnabled = true
         }
         targetPicker.button.isEnabled = true
-        with(label) {
-            setTextColor(labelColors)
-            text = title
-        }
+        label.text = title
         action.text = button
+        with(feedback) {
+            if (message == null) {
+                visibility = GONE
+                clear()
+            } else {
+                failure(message)
+                compoundDrawableTintList = textColors
+                visibility = VISIBLE
+            }
+        }
     }
 
     private fun Int.withAlpha(alpha: Int) = (this and 0x00ffffff) or (alpha shl 24)

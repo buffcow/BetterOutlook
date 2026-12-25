@@ -7,7 +7,7 @@ import io.github.buffcow.betteroutlook.resource.outlookColor
 import io.github.buffcow.betteroutlook.resource.outlookErrorColor
 
 /**
- * Displays translation settings feedback using Outlook's light and dark status colors.
+ * Displays translation bar and settings feedback using Outlook's light and dark status colors.
  *
  * @author qingyu
  * Email: 42611305+buffcow@users.noreply.github.com
