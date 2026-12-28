@@ -1,6 +1,9 @@
 package io.github.buffcow.betteroutlook.hook.settings
 
 import android.app.Activity
+import android.content.ContextWrapper
+import android.view.View
+import android.widget.Toast
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.dexkit.DexKitResolver
 import io.github.buffcow.betteroutlook.dexkit.SettingsTargets
@@ -35,6 +38,7 @@ internal class SettingsHook(
     private val entries = WeakHashMap<Activity, Any>()
     private val pages = SettingsPages(settings, refreshToolbar, refreshFolders, refreshTranslation)
     private val proxy = ActivityProxyHook(hooks, pages.routes())
+    private var fallbackDialog: Lazy<NativeSettingsDialog>? = null
     private var stopped = false
 
     override fun install() = with(loader) {
@@ -52,6 +56,7 @@ internal class SettingsHook(
                 loader, compose, checkNotNull(fallback), settings, refreshToolbar, refreshFolders, refreshTranslation,
             )
         }
+        fallbackDialog = dialog
         val destroy = loadClass("com.microsoft.office.outlook.ui.settings.SettingsActivityV2")
             .findMethod("onMAMDestroy")
         val localActivity = loadClass("${PACKAGE}hosts.SettingsHostKt")
@@ -131,9 +136,42 @@ internal class SettingsHook(
         logDebug("Installed BetterOutlook settings entry")
     }
 
+    /** Opens the translation page in the task that owns the message, even in multi-window mode. */
+    fun openTranslation(anchor: View) {
+        if (!anchor.isAttachedToWindow) return
+        runCatching {
+            val owner = checkNotNull(findOwner(anchor))
+            if (!proxy.start(owner, SettingsPages.TRANSLATION)) {
+                synchronized(entries) {
+                    if (!stopped) checkNotNull(fallbackDialog).value.showTranslation(owner)
+                }
+            }
+        }.onFailure {
+            logError("Unable to open translation settings from the message", it)
+            val context = anchor.context
+            Toast.makeText(context, ModuleResources.from(context)[R.string.settings_open_failed], Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun findOwner(anchor: View): Activity? {
+        // A recycled message body can have an application context inside an Activity-owned column.
+        for (view in generateSequence(anchor) { it.parent as? View }) {
+            var context = view.context
+            while (context is ContextWrapper) {
+                if (context is Activity) return context
+                val base = context.baseContext
+                if (base === context) break
+                context = base
+            }
+        }
+        return null
+    }
+
     // The screen remembers our title callback even after the dialog closes. Do not allow a new
     // entry between the reload check and stopping the other hooks, or stop either one on refusal.
     fun stopIfIdle(stopOthers: () -> Boolean): Boolean = synchronized(entries) {
+        val dialog = fallbackDialog
+        if (dialog != null && dialog.isInitialized() && dialog.value.hasEditors) return@synchronized false
         if (entries.isNotEmpty() || !proxy.stopIfIdle(stopOthers)) return@synchronized false
         stopped = true
         true

@@ -21,6 +21,7 @@ original APK untouched.
 | **AI Translator streaming**    | Preview whole paragraphs as they arrive. Up to two AI batches can run at once, including with JSON-only services.      |        101         |
 | **Target language**            | Follow Outlook’s language, choose a fixed language for all accounts or change it for one message.                      |        101         |
 | **Automatic retranslation**    | Change the engine or target language while viewing a translation or after a failure to translate the message again.    |        101         |
+| **Translation settings**       | Tap **… → Translation settings** on the translation bar to open translation preferences directly from a message.       |        101         |
 | **Detect message language**    | Use Android’s text classifier to identify the language of a message from a sample of its body.                         |        101         |
 | **Hide the translation bar**   | Hide the bar when the message language matches the target. Simplified and Traditional Chinese count as different.      |        101         |
 | **Reveal the translation bar** | Expand sender and recipient details to show a hidden bar temporarily. Collapse them to restore automatic visibility.   |        101         |

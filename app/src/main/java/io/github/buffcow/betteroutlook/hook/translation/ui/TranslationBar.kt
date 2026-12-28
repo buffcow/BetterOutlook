@@ -195,6 +195,7 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
         selectEngine: (TranslationProvider<*>) -> Unit,
         selectMode: (Boolean) -> Unit,
         showOriginal: (() -> Unit)?,
+        openSettings: () -> Unit,
     ) {
         popup?.dismiss()
         popup = PopupMenu(context, options, Gravity.END).apply {
@@ -238,6 +239,10 @@ internal class TranslationBar(context: Context) : LinearLayout(context) {
                             true
                         }
                     }
+                }
+                add(4, Menu.NONE, Menu.NONE, strings[R.string.translation_settings]).setOnMenuItemClickListener {
+                    openSettings()
+                    true
                 }
             }
             setOnDismissListener { if (popup === it) popup = null }

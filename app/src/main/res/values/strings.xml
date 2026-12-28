@@ -93,6 +93,7 @@
     <string name="translation_clear_success">Engine settings cleared.</string>
 
     <string name="translation_options">Translation options</string>
+    <string name="translation_settings">Translation settings</string>
     <string name="translation_show_original">Show original</string>
     <string name="translation_translate">Translate</string>
     <string name="translation_engine_unconfigured">%1$s · Not set up</string>

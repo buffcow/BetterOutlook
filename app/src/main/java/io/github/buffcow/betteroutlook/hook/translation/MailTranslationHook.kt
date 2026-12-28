@@ -45,6 +45,7 @@ internal class MailTranslationHook(
     private val loader: ClassLoader,
     private val hooks: HookRegistry,
     private val settings: FeatureSettings,
+    private val openTranslationSettings: (View) -> Unit,
 ) : HookInstaller() {
     private val main = Handler(Looper.getMainLooper())
     private val attached = WeakHashMap<WebView, Reading>()
@@ -583,6 +584,7 @@ internal class MailTranslationHook(
                 showOriginal = if (translations != null && (failed != null || changed)) {
                     { changeOption { resetTranslation() } }
                 } else null,
+                openSettings = { openTranslationSettings(bar) },
             )
         }
 

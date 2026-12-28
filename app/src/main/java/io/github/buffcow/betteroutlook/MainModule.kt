@@ -150,7 +150,9 @@ class MainModule : XposedModule() {
             val markRead = MarkAllReadHook(classLoader, hooks, settings, resolver)
             markAllReadHook = markRead.also(::installHookSafely)
             val spam = SpamUnreadHook(classLoader, hooks, settings).also(::installHookSafely)
-            val translation = MailTranslationHook(classLoader, hooks, settings)
+            val translation = MailTranslationHook(classLoader, hooks, settings) { bar ->
+                settingsHook?.openTranslation(bar)
+            }
             translationHook = translation.also(::installHookSafely)
             settingsHook = SettingsHook(
                 classLoader, hooks, settings, resolver, markRead::onSettingChanged, spam::onSettingChanged,

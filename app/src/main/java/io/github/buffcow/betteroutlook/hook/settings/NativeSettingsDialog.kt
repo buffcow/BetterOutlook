@@ -12,6 +12,7 @@ import io.github.buffcow.betteroutlook.hook.translation.ui.TranslationSettingsDi
 import io.github.buffcow.betteroutlook.logError
 import io.github.buffcow.betteroutlook.resource.ModuleResources
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
+import java.util.Collections
 
 /**
  * Displays BetterOutlook switches in Outlook's themed alert dialog inside the settings window.
@@ -62,7 +63,8 @@ internal class NativeSettingsDialog(
         with(it) { name.startsWith("SettingsListItemIcon-") && parameterCount == 9 }
     }
     private val hosts = mutableMapOf<Activity, View>()
-    private val editors = mutableMapOf<Activity, TranslationSettingsDialog>()
+    private val editors = Collections.synchronizedMap(mutableMapOf<Activity, TranslationSettingsDialog>())
+    val hasEditors get() = editors.isNotEmpty()
 
     fun show(owner: Activity) {
         val root = with(owner) {
@@ -90,6 +92,38 @@ internal class NativeSettingsDialog(
         }.onFailure { logError("Unable to dispose BetterOutlook settings", it) }
     }
 
+    fun showTranslation(owner: Activity) {
+        if (owner in editors || owner.run { isFinishing || isDestroyed }) return
+        settings.attach(owner)
+        val host = hosts[owner]
+        val editor = TranslationSettingsDialog(owner, settings, controls, refreshTranslation)
+        // Message activities do not run SettingsActivityV2's destroy hook. Watch the window,
+        // not the bar, since changing a setting can remove the bar while the editor is open.
+        val decor = owner.window.decorView
+        val listener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) = editor.dismiss()
+        }
+        editors[owner] = editor
+        decor.addOnAttachStateChangeListener(listener)
+        try {
+            editor.show {
+                decor.removeOnAttachStateChangeListener(listener)
+                if (editors.remove(owner, editor) && host != null && hosts[owner] === host &&
+                    owner.run { !isFinishing && !isDestroyed }
+                ) {
+                    runCatching { renderDialog(owner, host) }.onFailure { dismiss(owner) }
+                }
+            }
+            if (host != null) compose.render(host) { }
+        } catch (error: Throwable) {
+            decor.removeOnAttachStateChangeListener(listener)
+            editors.remove(owner, editor)
+            editor.dismiss()
+            throw error
+        }
+    }
+
     private fun renderDialog(owner: Activity, host: View): Unit = with(compose) {
         // Only one level is visible, including when another settings window changes a switch.
         if (owner in editors) {
@@ -103,21 +137,7 @@ internal class NativeSettingsDialog(
         val close = button.newInstance(strings[R.string.settings_close], onDismiss, 0L, false, 12, null)
         val configure = callback(navigation.parameterTypes[1]) {
             if (hosts[owner] === host && owner !in editors) {
-                runCatching {
-                    val editor = TranslationSettingsDialog(owner, settings, controls, refreshTranslation)
-                    editors[owner] = editor
-                    editor.show {
-                        if (editors.remove(owner) === editor && hosts[owner] === host &&
-                            owner.run { !isFinishing && !isDestroyed }
-                        ) {
-                            runCatching { renderDialog(owner, host) }.onFailure { dismiss(owner) }
-                        }
-                    }
-                    render(host) { }
-                }.onFailure {
-                    editors.remove(owner)?.dismiss()
-                    logError("Unable to open translation settings")
-                }
+                runCatching { showTranslation(owner) }.onFailure { logError("Unable to open translation settings", it) }
             }
         }
         val title = callback(alert.parameterTypes[3]) {
