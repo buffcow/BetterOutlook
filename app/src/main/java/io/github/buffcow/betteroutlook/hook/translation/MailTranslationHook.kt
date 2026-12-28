@@ -541,20 +541,30 @@ internal class MailTranslationHook(
         private fun openTargets() {
             bar.showTargets(target) { language ->
                 changeOption {
+                    if (language == target) return@changeOption
                     target = language
-                    resetTranslation()
+                    onSelectionChanged()
                 }
             }
         }
 
-        private fun resetTranslation() {
+        private fun onSelectionChanged() {
+            // A provider change requires a fresh tap before sharing message text from an idle bar.
+            // Discard the old plan before looking up cached paragraphs for the new engine and target.
+            if (translations != null || failed != null) resetTranslation(::startTranslation)
+            else resetTranslation()
+        }
+
+        private fun resetTranslation(after: () -> Unit = { restoreCollapsedBar() }) {
             work = null
             failed = null
             changed = false
             if (translations == null) {
-                if (!restoreCollapsedBar()) updateBar()
+                // A failed request may have no preview. Refresh the selection even in that case.
+                updateBar()
+                after()
             } else {
-                display(null) { restoreCollapsedBar() }
+                display(null, after)
             }
         }
 
@@ -566,8 +576,7 @@ internal class MailTranslationHook(
                     changeOption {
                         if (provider == engine.provider) return@changeOption
                         engine = settings.translationEngine(provider) ?: return@changeOption
-                        // A provider change requires a fresh tap before sharing message text.
-                        resetTranslation()
+                        onSelectionChanged()
                     }
                 },
                 selectMode = { showBoth -> changeOption { updateMode(showBoth) } },
@@ -598,7 +607,7 @@ internal class MailTranslationHook(
             request?.let {
                 it.cancel()
                 request = null
-                applyWhenReady(::resetTranslation)
+                applyWhenReady { resetTranslation() }
                 return
             }
             if (busy) return
@@ -626,7 +635,8 @@ internal class MailTranslationHook(
                 failed = null
                 changed = false
                 if (value == "-2") {
-                    bar.failure(TranslationFailure(R.string.translation_error_too_long))
+                    failed = TranslationFailure(R.string.translation_error_too_long)
+                    updateBar()
                     return@evaluate
                 }
                 val previous = work
@@ -665,7 +675,12 @@ internal class MailTranslationHook(
                         request = null
                         runAction {
                             if (!current()) return@runAction schedule(view)
-                            with(result.getOrThrow()) {
+                            val outcome = result.getOrElse {
+                                failed = TranslationClient.failure(it)
+                                updateBar()
+                                return@runAction
+                            }
+                            with(outcome) {
                                 this@Session.work = work
                                 failed = failure
                                 when {

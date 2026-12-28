@@ -20,6 +20,7 @@ original APK untouched.
 | **Long and formatted mail**    | Translate in batches, preview completed paragraphs and retry missing text while keeping links and table cells intact.  |        101         |
 | **AI Translator streaming**    | Preview whole paragraphs as they arrive. Up to two AI batches can run at once, including with JSON-only services.      |        101         |
 | **Target language**            | Follow Outlook’s language, choose a fixed language for all accounts or change it for one message.                      |        101         |
+| **Automatic retranslation**    | Change the engine or target language while viewing a translation or after a failure to translate the message again.    |        101         |
 | **Detect message language**    | Use Android’s text classifier to identify the language of a message from a sample of its body.                         |        101         |
 | **Hide the translation bar**   | Hide the bar when the message language matches the target. Simplified and Traditional Chinese count as different.      |        101         |
 | **Reveal the translation bar** | Expand sender and recipient details to show a hidden bar temporarily. Collapse them to restore automatic visibility.   |        101         |
@@ -56,6 +57,11 @@ If the saved key cannot be read, enter it again before testing or saving.
 overridden for a single message above the body. Use **…** on the translation bar to switch between **Translation only** and
 **Bilingual** or pick another engine. Enabling both **Detect message language** and **Hide the bar for matching languages** hides
 the bar when the body matches your target; expand sender and recipient details to show it temporarily.
+
+While viewing a translation or after a failed attempt, changing the engine or target language on the bar automatically
+translates the current message again. BetterOutlook reuses matching cached paragraphs when caching is enabled and sends
+only the remaining text to the selected provider. Before the first translation or after you return to the original,
+changing either option only updates the selection for that message.
 
 **Cache translations** is on by default and stores encrypted paragraph translations locally for up to 7 days. **Clear translation
 cache** removes cached entries for all accounts and is disabled when the cache is empty. Only translate mail you can share with
