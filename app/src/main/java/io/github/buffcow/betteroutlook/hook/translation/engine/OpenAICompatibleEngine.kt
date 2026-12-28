@@ -8,10 +8,10 @@ import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLang
 import io.github.buffcow.betteroutlook.hook.translation.network.RequestDeadline
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
+import io.github.buffcow.betteroutlook.hook.translation.network.translationEndpoint
 import io.github.buffcow.betteroutlook.logDebug
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URI
 import java.net.URL
 
 /**
@@ -208,20 +208,7 @@ internal class OpenAICompatibleEngine private constructor(
             return endpoint
         }
 
-        private fun endpointFor(address: String): URL = runCatching {
-            with(URI(address)) {
-                require(scheme.equals("https", true) && !host.isNullOrEmpty() && rawUserInfo == null)
-                require(rawQuery == null && rawFragment == null && (port == -1 || port in 1..65535))
-                val base = address.trimEnd('/')
-                val suffix = when {
-                    rawPath.isNullOrBlank() || rawPath == "/" -> "/v1/chat/completions"
-                    base.endsWith("/chat/completions") -> ""
-                    else -> "/chat/completions"
-                }
-                URL(base + suffix)
-            }
-        }.getOrElse {
-            throw TranslationFailure(R.string.translation_error_url)
-        }
+        private fun endpointFor(address: String) =
+            translationEndpoint(address, "/chat/completions", rootPath = "/v1/chat/completions")
     }
 }

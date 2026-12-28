@@ -27,6 +27,7 @@ original APK untouched.
 | **Reveal the translation bar** | Expand sender and recipient details to show a hidden bar temporarily. Collapse them to restore automatic visibility.   |        101         |
 | **Microsoft Translator**       | Translate messages with the default engine without entering an API key.                                                |        101         |
 | **Google Translate**           | Translate messages without an API key. Google detects the source language of each segment.                             |        101         |
+| **Custom Google server**       | Use a trusted HTTPS reverse proxy for Google Translate. Test the connection before saving or restore direct access.    |        101         |
 | **DeepL Translator**           | Enter a DeepL API key to translate messages. BetterOutlook selects the official endpoint automatically.                |        101         |
 | **DeepL usage**                | Check characters used, the account limit and the remaining balance in DeepL settings. Tap the refresh icon to update.  |        101         |
 | **Bilingual view**             | Show translations below the original paragraphs or display only the translation. Switch views without a new request.   |        101         |
@@ -44,8 +45,8 @@ Microsoft Translator is the default engine. Configure translation under **Settin
 - **Microsoft Translator** uses Microsoft
   Edge’s [unofficial interface](https://github.com/c1375rick/BabelTower/blob/main/docs/architecture.md) without an API key; it may
   be rate limited or become unavailable.
-- **Google Translate** uses an unofficial Google endpoint without an API key. Google receives the text that needs translation.
-  Connection tests send only a sample sentence. The service may limit requests or become unavailable.
+- **Google Translate** uses an unofficial Google endpoint without an API key. Leave **Custom server** blank to connect
+  directly, or enter a trusted HTTPS reverse proxy. The service may limit requests or become unavailable.
   For Serbian, Google chooses the script even if you select Latin or Cyrillic.
 - **Microsoft Azure** uses the public Azure Translator endpoint with
   your [subscription key](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/reference/authentication).
@@ -66,6 +67,20 @@ report latency and whether streaming is supported. Use the radio button on the r
 engines are disabled); saving an editor does not change the default. Keys are protected by Android Keystore and filled back into
 the password field when editing. Changing the AI endpoint clears the key filled in for the previous endpoint.
 If the saved key cannot be read, enter it again before testing or saving.
+
+#### Custom server for Google Translate
+
+Open **Google Translate** and enter a server URL such as `https://example.com/google`. BetterOutlook appends
+`/translate_a/t` unless the address already ends with that path. Omit credentials, query parameters and fragments.
+The server must accept the same form POST as Google and preserve the query parameters, repeated `q` fields and response order.
+
+**Test connection** sends two sample sentences in one request to the custom server and checks for two distinct translations.
+Direct connections to Google use one sample sentence. **Save** applies the setting to all accounts.
+The server can read the message text sent for translation. BetterOutlook keeps translations cached separately per endpoint,
+never follows redirects and does not retry a failed custom request directly with Google. Choose **Reset server** or save
+an empty address to reconnect directly.
+
+#### Display and cache
 
 **Target language** defaults to **Auto** (following Outlook, then the system locale, then English) and can be fixed globally or
 overridden for a single message above the body. Use **…** on the translation bar to switch between **Translation only** and

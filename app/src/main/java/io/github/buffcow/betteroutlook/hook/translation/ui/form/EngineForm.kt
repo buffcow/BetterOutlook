@@ -24,6 +24,7 @@ import io.github.buffcow.betteroutlook.hook.settings.ui.SettingsSwitch
 import io.github.buffcow.betteroutlook.hook.settings.ui.bindSwitchAccessibility
 import io.github.buffcow.betteroutlook.hook.translation.engine.AzureTranslatorEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.DeepLTranslatorEngine
+import io.github.buffcow.betteroutlook.hook.translation.engine.GoogleTranslateEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.OpenAICompatibleEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
@@ -50,7 +51,12 @@ internal abstract class EngineForm<T : TranslationEngine>(
     val view = LinearLayout(owner).apply { orientation = LinearLayout.VERTICAL }
     protected var saved = settings.translationEngine(provider)
         private set
-    val canClear get() = saved != null
+    open val canClear get() = saved != null
+
+    @get:StringRes
+    open val clearLabel get() = R.string.translation_clear_engine
+    open val clearConfirmation get() = strings.getString(R.string.settings_confirm_clear, strings[provider.title])
+    open val notice get() = strings.getString(R.string.translation_notice, strings[provider.notice])
     private val controls = mutableListOf<View>()
     private val optionRows = mutableListOf<View>()
     private val defaults = mutableMapOf<SettingsSwitch, Boolean>()
@@ -151,7 +157,7 @@ internal abstract class EngineForm<T : TranslationEngine>(
 
     fun onSaved() {
         saved = settings.translationEngine(provider)
-        updateKeyState(KeyState.SAVED)
+        if (keyInput != null) updateKeyState(KeyState.SAVED)
     }
 
     fun onCleared() {
@@ -343,6 +349,7 @@ internal abstract class EngineForm<T : TranslationEngine>(
             strings: ModuleResources,
             only: TranslationProvider<*>? = null,
         ) = buildMap {
+            if (only == null || only == GoogleTranslateEngine) put(GoogleTranslateEngine, GoogleForm(owner, settings, strings))
             if (only == null || only == AzureTranslatorEngine) put(AzureTranslatorEngine, AzureForm(owner, settings, strings))
             if (only == null || only == OpenAICompatibleEngine) put(OpenAICompatibleEngine, OpenAIForm(owner, settings, strings))
             if (only == null || only == DeepLTranslatorEngine) put(DeepLTranslatorEngine, DeepLForm(owner, settings, strings))

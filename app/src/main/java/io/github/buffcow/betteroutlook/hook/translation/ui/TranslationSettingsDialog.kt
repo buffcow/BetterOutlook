@@ -246,12 +246,12 @@ internal class TranslationSettingsDialog(
         forms.forEach { (provider, fields) ->
             fields.view.visibility = if (provider == selectedProvider) View.VISIBLE else View.GONE
         }
-        notice.text = with(strings) {
-            val info = get(selectedProvider.notice)
-            if (selectedForm == null) info else getString(R.string.translation_notice, info)
+        val fields = selectedForm
+        notice.text = fields?.notice ?: strings[selectedProvider.notice]
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.apply {
+            text = strings[fields?.clearLabel ?: R.string.translation_clear_engine]
+            visibility = if (enabled.isChecked && fields?.canClear == true) View.VISIBLE else View.GONE
         }
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.visibility =
-            if (enabled.isChecked && selectedForm?.canClear == true) View.VISIBLE else View.GONE
     }
 
     fun dismiss() {

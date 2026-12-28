@@ -15,6 +15,7 @@
     <string name="settings_not_configured">Not set up</string>
     <string name="settings_configured">Configured</string>
     <string name="settings_no_key">No key required</string>
+    <string name="settings_custom_server">Custom server</string>
     <string name="settings_confirm_clear">Remove the saved key and settings for %1$s from this device? This affects all accounts.</string>
     <string name="settings_block_ads">Block inbox ads</string>
     <string name="settings_mark_all_read">Mark all as read</string>
@@ -78,7 +79,11 @@
     <string name="translation_deepl_unlimited">No limit set</string>
     <string name="translation_deepl_key_usage">This key has used %1$s of %2$s characters.</string>
     <string name="translation_edge_notice">No Azure key required. This unofficial Edge translation endpoint may be rate limited or become unavailable. Microsoft receives message text when a new translation is needed. Testing sends only a sample sentence. Settings apply to all accounts.</string>
-    <string name="translation_google_notice">No API key required. This unofficial Google Translate endpoint may be rate limited or become unavailable. Google receives message text when a new translation is needed. Testing sends only a sample sentence. Settings apply to all accounts.</string>
+    <string name="translation_google_server">Custom server (optional)</string>
+    <string name="translation_google_server_hint" translatable="false">https://translate.googleapis.com</string>
+    <string name="translation_google_reset">Reset server</string>
+    <string name="translation_google_confirm_reset">Remove the custom server and connect directly to Google for all accounts?</string>
+    <string name="translation_google_notice">Enter a trusted HTTPS server that supports /translate_a/t. The server can read the message text you translate. Connection tests use only sample text. Custom servers receive two sentences in one batch. This setting applies to all accounts. The unofficial Google interface requires no key and may limit requests or become unavailable.</string>
     <string name="translation_notice">%1$s Save each engine separately for all accounts. The provider receives message text for new translations or a sample for testing. Charges may apply.</string>
     <string name="translation_models_credentials">Enter the URL and key, or type a model ID</string>
     <string name="translation_models_loading">Loading models…</string>
@@ -127,6 +132,7 @@
     <string name="translation_error_edge_limit">Microsoft Translator rate limited. Try again later.</string>
     <string name="translation_error_google">Google Translate unavailable (HTTP %1$d)</string>
     <string name="translation_error_google_redirect">Google Translate may require verification (HTTP %1$d). Try again later.</string>
+    <string name="translation_error_server_redirect">The server returned a redirect (HTTP %1$d). Check the server URL.</string>
     <string name="translation_error_google_limit">Google Translate rate limit reached. Try again later.</string>
     <string name="translation_error_auth">Check the API key and permissions</string>
     <string name="translation_error_endpoint">Check the API URL and model</string>

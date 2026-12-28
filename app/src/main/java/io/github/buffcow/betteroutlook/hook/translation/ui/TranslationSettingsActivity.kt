@@ -144,9 +144,10 @@ internal class TranslationSettingsActivity(
     }
 
     private fun engineStatus(provider: TranslationProvider<*>): String {
-        val configured = settings.translationEngine(provider) != null
+        val engine = settings.translationEngine(provider)
         return strings[when {
-            !configured -> R.string.settings_not_configured
+            engine == null -> R.string.settings_not_configured
+            engine is GoogleTranslateEngine && engine.address != null -> R.string.settings_custom_server
             provider is TranslationProvider.Keyless<*> -> R.string.settings_no_key
             else -> R.string.settings_configured
         }]

@@ -127,10 +127,7 @@ internal class TranslationSettingsActions(
         val progress = if (testOnly) R.string.translation_testing else R.string.translation_saving
         runTask(progress, status, {
             val engine = buildEngine?.invoke() ?: checkNotNull(settings.translationEngine(provider))
-            if (testOnly) {
-                val sample = if (resolved == TranslationLanguage.ENGLISH) "Bonjour !" else "Hello, how are you?"
-                engine.translate(this, listOf(sample), resolved)
-            }
+            if (testOnly) engine.testConnection(this, resolved)
             engine
         }) { engine ->
             if (testOnly) {

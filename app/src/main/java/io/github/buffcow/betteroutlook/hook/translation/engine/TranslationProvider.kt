@@ -21,7 +21,7 @@ internal abstract class TranslationProvider<out T : TranslationEngine>(
     /** Removes only this provider's saved fields. The caller commits the edit. */
     open fun clear(editor: SharedPreferences.Editor) = Unit
 
-    /** Shares a stateless engine across messages without reading credentials from the store. */
+    /** Shares a stateless default engine. Providers with optional settings can load a separate configuration. */
     abstract class Keyless<T : TranslationEngine>(
         id: String,
         @StringRes title: Int,
@@ -29,9 +29,9 @@ internal abstract class TranslationProvider<out T : TranslationEngine>(
         create: () -> T,
     ) : TranslationProvider<T>(id, title, notice) {
         // This engine has no user fields. Only its selection is stored in preferences.
-        private val instance by lazy(create)
+        protected val defaultEngine by lazy(create)
 
-        final override fun load(store: SharedPreferences): T = instance
+        override fun load(store: SharedPreferences): T = defaultEngine
     }
 
     companion object {

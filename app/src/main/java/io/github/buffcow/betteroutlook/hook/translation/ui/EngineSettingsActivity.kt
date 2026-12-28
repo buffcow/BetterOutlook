@@ -53,14 +53,12 @@ internal class EngineSettingsActivity(
                 fields.bind(status::clear, list::refresh)
                 card(fields.view, horizontal = 16, vertical = 14)
             }
-            val notice = strings[provider.notice]
-            val info = if (fields == null) notice else strings.getString(R.string.translation_notice, notice)
-            note(info)
+            note(fields?.notice ?: strings[provider.notice])
             endCard()
             val test = action("arrow_sync", R.string.translation_test) { submit(testOnly = true) }
-            val clear = fields?.let {
-                action("delete", R.string.translation_clear_engine, palette.danger, visible = { it.canClear }) {
-                    confirmClear(it)
+            val clear = fields?.run {
+                action("delete", clearLabel, list.palette.danger, visible = { canClear }) {
+                    confirmClear(this)
                 }
             }
             bind {
@@ -81,18 +79,19 @@ internal class EngineSettingsActivity(
         actions.submit(provider, form, testOnly, status, onSaved = ::finish)
     }
 
-    private fun confirmClear(fields: EngineForm<*>) {
-        if (confirmation != null) return
+    private fun confirmClear(fields: EngineForm<*>) = with(fields) {
+        if (confirmation != null) return@with
         val dialogTheme = if (list.palette.isDark) {
             android.R.style.Theme_DeviceDefault_Dialog_Alert
         } else {
             android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
         }
-        confirmation = AlertDialog.Builder(this, dialogTheme)
-            .setTitle(strings[R.string.translation_clear_engine])
-            .setMessage(strings.getString(R.string.settings_confirm_clear, strings[provider.title]))
+        val label = this@EngineSettingsActivity.strings[clearLabel]
+        confirmation = AlertDialog.Builder(this@EngineSettingsActivity, dialogTheme)
+            .setTitle(label)
+            .setMessage(clearConfirmation)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(strings[R.string.translation_clear_engine]) { _, _ ->
+            .setPositiveButton(label) { _, _ ->
                 if (!isFinishing && !isDestroyed) {
                     actions.clear(fields, status)
                     list.refresh()

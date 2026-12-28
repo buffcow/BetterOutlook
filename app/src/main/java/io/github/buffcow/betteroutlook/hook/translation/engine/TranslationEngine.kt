@@ -48,6 +48,12 @@ internal abstract class TranslationEngine(
         TranslationWork(this, target, texts.map { listOf(it) }).run(task, null) { _, _, _ -> }
             .map { requireNotNull(it).single() }
 
+    /** Checks the current configuration using sample text only, without reading or writing the message cache. */
+    open fun testConnection(task: TranslationClient.Task, target: TranslationLanguage) {
+        val sample = if (target == TranslationLanguage.ENGLISH) "Bonjour !" else "Hello, how are you?"
+        translate(task, listOf(sample), target)
+    }
+
     /** Created per worker so a cache hit never needs credentials and a retry never retains them. */
     inner class BatchSender(private val task: TranslationClient.Task, private val target: TranslationLanguage) {
         private val headers by lazy { requestHeaders() }
