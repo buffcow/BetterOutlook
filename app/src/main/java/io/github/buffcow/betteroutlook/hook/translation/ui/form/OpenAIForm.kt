@@ -74,13 +74,23 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
         }
     }
 
+    override fun acceptsSavedKey(engine: OpenAICompatibleEngine) = engine.matchesAddress(address.inputValue())
+
+    override fun setBusy(busy: Boolean) {
+        super.setBusy(busy)
+        val enabled = !busy && canSubmit
+        model.isEnabled = enabled
+        dropdown.isEnabled = enabled
+    }
+
     override fun snapshot(): () -> OpenAICompatibleEngine {
         val url = address.inputValue()
         val id = model.inputValue()
-        val secret = key.inputValue()
+        val secret = keyValue()
+        val previous = saved
         val stream = streaming.isChecked
         val noReasoning = disableReasoning.isChecked
-        return { OpenAICompatibleEngine.fromInput(url, id, secret, stream, noReasoning) }
+        return { OpenAICompatibleEngine.fromInput(url, id, secret, stream, noReasoning, previous) }
     }
 
     override fun onEdited(input: EditText) {
@@ -100,13 +110,13 @@ internal class OpenAIForm(owner: Activity, settings: FeatureSettings, strings: M
     }
 
     private fun showModels() {
-        if (discovery != null || view.run { !isEnabled || !isShown }) return
+        if (!canSubmit || discovery != null || view.run { !isEnabled || !isShown }) return
         if (choices.isNotEmpty()) {
             openDropdown()
             return
         }
         val url = address.inputValue()
-        val secret = key.inputValue()
+        val secret = keyValue()
         if (url.isEmpty() || secret.isEmpty()) {
             modelStatus.info(strings[R.string.translation_models_credentials])
             return

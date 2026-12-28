@@ -115,6 +115,7 @@ internal class TranslationSettingsDialog(
         actions.clearCache(cacheStatus)
     }
     private lateinit var dialog: AlertDialog
+    private var busy = false
 
     private fun statusView() = TranslationStatusView(owner).apply {
         setPadding(0, owner.dp(6), 0, owner.dp(6))
@@ -188,7 +189,7 @@ internal class TranslationSettingsDialog(
             addInsetView(engines)
             forms.values.forEach { fields ->
                 with(fields) {
-                    bind(status::clear)
+                    bind(status::clear, ::refreshAvailability)
                     addInsetView(view)
                 }
             }
@@ -240,6 +241,7 @@ internal class TranslationSettingsDialog(
     }
 
     private fun updateForm() {
+        refreshAvailability()
         form.visibility = if (enabled.isChecked) View.VISIBLE else View.GONE
         forms.forEach { (provider, fields) ->
             fields.view.visibility = if (provider == selectedProvider) View.VISIBLE else View.GONE
@@ -263,14 +265,20 @@ internal class TranslationSettingsDialog(
         actions.submit(selectedProvider, selectedForm, testOnly, status, ::updateForm, selectAsDefault = true)
     }
 
+    private fun refreshAvailability() {
+        val available = !busy && selectedForm?.canSubmit != false
+        test.isEnabled = available
+        save.isEnabled = available
+        forms.values.forEach { it.setBusy(busy) }
+    }
+
     private fun setBusy(busy: Boolean) {
+        this.busy = busy
+        refreshAvailability()
         switches.forEach { it.isEnabled = !busy && (it !== hideSameLanguage || detectLanguage.isChecked) }
         targetPicker.button.isEnabled = !busy
-        test.isEnabled = !busy
-        save.isEnabled = !busy
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.isEnabled = !busy
         clearCache.isEnabled = !busy
-        forms.values.forEach { it.setBusy(busy) }
         with(engines) {
             for (index in 0 until childCount) getChildAt(index).isEnabled = !busy
         }

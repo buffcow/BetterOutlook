@@ -71,7 +71,12 @@ internal class FeatureSettings(loader: ClassLoader) {
         get() = TranslationProvider.selected(store?.getString(TRANSLATION_ENGINE, null))
         set(value) = checkNotNull(store).edit().putString(TRANSLATION_ENGINE, value.id).apply()
 
-    enum class TranslationChange { REBIND, DISPLAY_MODE, BAR_TIMING }
+    sealed class TranslationChange {
+        object Rebind : TranslationChange()
+        object DisplayMode : TranslationChange()
+        object BarTiming : TranslationChange()
+        class Engine(val provider: TranslationProvider<*>) : TranslationChange()
+    }
 
     // An absent preference follows the host locale, even after the user changes Outlook's language.
     var translationTarget: TranslationLanguage?
@@ -107,12 +112,19 @@ internal class FeatureSettings(loader: ClassLoader) {
     fun <T : TranslationEngine> translationEngine(provider: TranslationProvider<T>): T? =
         store?.let(provider::load)
 
-    fun saveTranslationEngine(engine: TranslationEngine, selectAsDefault: Boolean = false) {
+    fun saveTranslationEngine(engine: TranslationEngine, selectAsDefault: Boolean = false): TranslationChange? {
+        val provider = engine.provider
+        val change = when {
+            selectAsDefault && translationProvider != provider -> TranslationChange.Rebind
+            !engine.sameConfiguration(translationEngine(provider)) -> TranslationChange.Engine(provider)
+            else -> return null
+        }
         with(checkNotNull(store).edit()) {
-            if (selectAsDefault) putString(TRANSLATION_ENGINE, engine.provider.id)
+            if (selectAsDefault) putString(TRANSLATION_ENGINE, provider.id)
             engine.writeTo(this)
             apply()
         }
+        return change
     }
 
     fun clearTranslation(provider: TranslationProvider<*>) {

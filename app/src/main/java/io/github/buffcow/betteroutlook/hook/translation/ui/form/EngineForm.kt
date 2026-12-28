@@ -17,6 +17,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.StringRes
+import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.settings.ui.SettingsPalette
 import io.github.buffcow.betteroutlook.hook.settings.ui.SettingsSwitch
@@ -52,8 +53,18 @@ internal abstract class EngineForm<T : TranslationEngine>(
     private val controls = mutableListOf<View>()
     private val optionRows = mutableListOf<View>()
     private val defaults = mutableMapOf<SettingsSwitch, Boolean>()
-    private val keyFields = mutableListOf<EditText>()
-    private val keyLoads = mutableListOf<TranslationClient.Task>()
+
+    private enum class KeyState(val boundToSavedEndpoint: Boolean) {
+        EMPTY(false), LOADING(true), SAVED(true), PARTIAL_EDIT(true), MANUAL(false), FAILED(true)
+    }
+
+    private var keyInput: EditText? = null
+    private var keyHint: CharSequence = ""
+    private var decryptKey: ((T) -> String)? = null
+    private var keyLoad: TranslationClient.Task? = null
+    private var keyState = KeyState.EMPTY
+    private var availabilityChanged: () -> Unit = {}
+    val canSubmit get() = keyState != KeyState.LOADING && keyState != KeyState.FAILED
     private val draftFields = mutableMapOf<String, EditText>()
     private val draftOptions = mutableMapOf<String, SettingsSwitch>()
     private var hasOptions = false
@@ -66,6 +77,15 @@ internal abstract class EngineForm<T : TranslationEngine>(
 
     protected open fun onEdited(input: EditText) = Unit
 
+    protected open fun acceptsSavedKey(engine: T) = true
+
+    // Recheck at both consumers (model discovery and the engine snapshot), even if an
+    // address was restored or updated without delivering a text change notification.
+    protected fun keyValue(): String {
+        if (!canSubmit || (keyState.boundToSavedEndpoint && saved?.let(::acceptsSavedKey) != true)) return ""
+        return keyInput?.inputValue().orEmpty()
+    }
+
     // Opt in by field name. Password controls never participate in saved instance state.
     fun saveDraft(state: Bundle) {
         draftFields.forEach { (name, input) ->
@@ -73,29 +93,49 @@ internal abstract class EngineForm<T : TranslationEngine>(
             if (value.length <= 4096) state.putString(name, value)
         }
         draftOptions.forEach { (name, input) -> state.putBoolean(name, input.isChecked) }
+        // Do not silently replace an unsaved or deliberately erased key with the old one.
+        state.putBoolean(KEY_EDITED, keyState == KeyState.MANUAL || keyState == KeyState.PARTIAL_EDIT)
     }
 
     fun restoreDraft(state: Bundle) {
         draftFields.forEach { (name, input) -> state.getString(name)?.let { input.setText(it) } }
         draftOptions.forEach { (name, input) -> if (state.containsKey(name)) input.isChecked = state.getBoolean(name) }
+        if (state.getBoolean(KEY_EDITED)) keyState = KeyState.MANUAL
     }
 
-    fun bind(onChange: () -> Unit) {
+    fun bind(onChange: () -> Unit, onAvailabilityChanged: () -> Unit) {
+        availabilityChanged = onAvailabilityChanged
         defaults.keys.forEach { it.setOnCheckedChangeListener { _, _ -> onChange() } }
         controls.filterIsInstance<EditText>().forEach { input ->
             input.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                private var replacedEntireKey = false
+
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                    replacedEntireKey = start == 0 && count == s?.length
+                }
+
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                 override fun afterTextChanged(s: Editable?) {
                     if (populating) return
+                    if (input === keyInput) {
+                        // Editing a suffix can leave most of a saved secret in the field.
+                        val partial = keyState.boundToSavedEndpoint && !replacedEntireKey
+                        updateKeyState(if (partial) KeyState.PARTIAL_EDIT else KeyState.MANUAL)
+                    } else if (keyState.boundToSavedEndpoint && saved?.let(::acceptsSavedKey) != true) {
+                        resetKey()
+                    }
                     onChange()
                     onEdited(input)
                 }
             })
         }
+        // Wait until restoreDraft has supplied the actual address before decrypting.
+        val initial = saved ?: return
+        val decrypt = decryptKey ?: return
+        if (keyState == KeyState.EMPTY && acceptsSavedKey(initial)) loadSavedKey(initial, decrypt)
     }
 
-    fun setBusy(busy: Boolean) {
+    open fun setBusy(busy: Boolean) {
         view.isEnabled = !busy
         controls.forEach { it.isEnabled = !busy }
         optionRows.forEach {
@@ -106,47 +146,74 @@ internal abstract class EngineForm<T : TranslationEngine>(
 
     fun onSaved() {
         saved = settings.translationEngine(provider)
+        updateKeyState(KeyState.SAVED)
     }
 
     fun onCleared() {
-        keyLoads.forEach { it.cancel() }
-        keyLoads.clear()
         cancelPending()
         saved = null
+        resetKey()
         defaults.forEach { (input, value) -> input.isChecked = value }
-        controls.filterIsInstance<EditText>().forEach { it.setText("") }
+        controls.filterIsInstance<EditText>().filterNot { it === keyInput }.forEach { it.setText("") }
     }
 
     fun dispose() {
-        keyLoads.forEach { it.cancel() }
-        keyLoads.clear()
+        availabilityChanged = {}
         cancelPending()
-        keyFields.forEach { it.setText("") }
+        resetKey()
     }
 
     protected fun keyField(@StringRes label: Int, @StringRes hint: Int, decrypt: (T) -> String) =
         field(EditText(owner), label, hint, InputType.TYPE_TEXT_VARIATION_PASSWORD)
             .apply {
                 transformationMethod = PasswordTransformationMethod.getInstance()
-                keyFields.add(this)
-                loadSavedKey(this, decrypt)
+                keyInput = this
+                keyHint = this.hint
+                decryptKey = decrypt
             }
 
-    private fun loadSavedKey(input: EditText, decrypt: (T) -> String) {
-        val initial = saved ?: return
-        val task = settings.translationClient.submit({ decrypt(initial) }) loaded@{ result ->
-            if (owner.run { isDestroyed || isFinishing } || saved !== initial || input.text.isNotEmpty()) return@loaded
-            val value = result.getOrNull() ?: return@loaded
-            if (value.isNotEmpty()) {
-                populating = true
-                try {
-                    input.setText(value)
-                } finally {
-                    populating = false
-                }
+    private fun updateKeyState(next: KeyState) {
+        if (keyState == next) return
+        keyLoad?.cancel()
+        keyLoad = null
+        val wasAvailable = canSubmit
+        keyState = next
+        keyInput?.hint = when (next) {
+            KeyState.LOADING -> strings[R.string.translation_key_loading]
+            KeyState.FAILED -> strings[R.string.translation_error_key_unavailable]
+            else -> keyHint
+        }
+        if (wasAvailable != canSubmit) availabilityChanged()
+    }
+
+    private fun setKeyText(value: String) {
+        populating = true
+        try {
+            keyInput?.setText(value)
+        } finally {
+            populating = false
+        }
+    }
+
+    private fun resetKey() {
+        setKeyText("")
+        updateKeyState(KeyState.EMPTY)
+    }
+
+    private fun loadSavedKey(initial: T, decrypt: (T) -> String) {
+        updateKeyState(KeyState.LOADING)
+        keyLoad = settings.translationClient.submit({ decrypt(initial) }) loaded@{ result ->
+            keyLoad = null
+            if (owner.run { isDestroyed || isFinishing } || keyState != KeyState.LOADING) return@loaded
+            if (saved !== initial || !acceptsSavedKey(initial)) return@loaded resetKey()
+            val value = result.getOrNull()
+            if (value.isNullOrEmpty()) {
+                updateKeyState(KeyState.FAILED)
+            } else {
+                setKeyText(value)
+                updateKeyState(KeyState.SAVED)
             }
         }
-        keyLoads.add(task)
     }
 
     protected fun option(@StringRes title: Int, savedValue: Boolean?, default: Boolean): SettingsSwitch {
@@ -261,13 +328,15 @@ internal abstract class EngineForm<T : TranslationEngine>(
     protected fun EditText.inputValue() = text.toString().trim()
 
     companion object {
+        private const val KEY_EDITED = "keyEdited"
+
         /** Creates one set of editable fields per dialog. Providers with no user input need no form. */
         fun createAll(
             owner: Activity,
             settings: FeatureSettings,
             strings: ModuleResources,
             only: TranslationProvider<*>? = null,
-        ) = buildMap<TranslationProvider<*>, EngineForm<*>> {
+        ) = buildMap {
             if (only == null || only == AzureTranslatorEngine) put(AzureTranslatorEngine, AzureForm(owner, settings, strings))
             if (only == null || only == OpenAICompatibleEngine) put(OpenAICompatibleEngine, OpenAIForm(owner, settings, strings))
         }

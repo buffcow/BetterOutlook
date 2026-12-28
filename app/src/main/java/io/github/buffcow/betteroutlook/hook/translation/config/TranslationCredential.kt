@@ -29,8 +29,13 @@ internal object TranslationCredential {
         }
     }
 
-    fun encrypt(key: String, endpoint: URL): String {
+    fun encrypt(key: String, endpoint: URL, previous: String?): String {
         validateKey(key)
+        // The ciphertext contributes to the translation cache key. Keep it only when
+        // authenticated for this endpoint and the supplied key has not changed.
+        if (previous != null && runCatching { decrypt(previous, endpoint) }.getOrNull() == key) {
+            return previous
+        }
         return runCatching {
             val bytes = cipher.encrypt(key.toByteArray(), endpoint.toExternalForm())
             Base64.encodeToString(bytes, Base64.NO_WRAP)

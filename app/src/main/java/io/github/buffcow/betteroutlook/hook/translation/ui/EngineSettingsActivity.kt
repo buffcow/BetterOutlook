@@ -49,7 +49,7 @@ internal class EngineSettingsActivity(
         with(list) {
             if (fields != null) {
                 state?.getBundle(DRAFT)?.let(fields::restoreDraft)
-                fields.bind(status::clear)
+                fields.bind(status::clear, list::refresh)
                 card(fields.view, horizontal = 16, vertical = 14)
             }
             val notice = strings[provider.notice]
@@ -66,9 +66,10 @@ internal class EngineSettingsActivity(
                 val enabled = !busy && settings.translationEnabled
                 fields?.setBusy(!enabled)
                 for (control in listOfNotNull(test, save, clear)) {
+                    val active = enabled && (control === clear || fields?.canSubmit != false)
                     control.apply {
-                        isEnabled = enabled
-                        alpha = if (enabled) 1f else 0.45f
+                        isEnabled = active
+                        alpha = if (active) 1f else 0.45f
                     }
                 }
             }

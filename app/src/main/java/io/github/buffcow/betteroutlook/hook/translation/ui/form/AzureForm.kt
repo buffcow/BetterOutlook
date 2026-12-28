@@ -16,14 +16,18 @@ import io.github.buffcow.betteroutlook.resource.ModuleResources
  */
 internal class AzureForm(owner: Activity, settings: FeatureSettings, strings: ModuleResources) :
     EngineForm<AzureTranslatorEngine>(owner, settings, strings, AzureTranslatorEngine) {
-    private val key = keyField(R.string.translation_azure_key, R.string.translation_azure_key_hint) { it.decryptKey() }
+    init {
+        keyField(R.string.translation_azure_key, R.string.translation_azure_key_hint) { it.decryptKey() }
+    }
+
     private val region = field(
         EditText(owner), R.string.translation_azure_region, R.string.translation_azure_region_hint, draftName = "region",
     ).apply { setText(saved?.region.orEmpty()) }
 
     override fun snapshot(): () -> AzureTranslatorEngine {
         val location = region.inputValue()
-        val secret = key.inputValue()
-        return { AzureTranslatorEngine.fromInput(location, secret) }
+        val secret = keyValue()
+        val previous = saved
+        return { AzureTranslatorEngine.fromInput(location, secret, previous) }
     }
 }

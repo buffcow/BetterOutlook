@@ -36,32 +36,32 @@ internal class TranslationSettingsActions(
 
     fun enable(value: Boolean) {
         settings.translationEnabled = value
-        refresh(TranslationChange.REBIND)
+        refresh(TranslationChange.Rebind)
     }
 
     fun target(value: TranslationLanguage?) {
         settings.translationTarget = value
-        refresh(TranslationChange.REBIND)
+        refresh(TranslationChange.Rebind)
     }
 
     fun detect(value: Boolean) {
         settings.detectMessageLanguage = value
-        if (settings.hideSameLanguageBar) refresh(TranslationChange.REBIND)
+        if (settings.hideSameLanguageBar) refresh(TranslationChange.Rebind)
     }
 
     fun hideSameLanguage(value: Boolean) {
         settings.hideSameLanguageBar = value
-        refresh(TranslationChange.REBIND)
+        refresh(TranslationChange.Rebind)
     }
 
     fun showEarly(value: Boolean) {
         settings.showTranslationBarEarly = value
-        refresh(TranslationChange.BAR_TIMING)
+        refresh(TranslationChange.BarTiming)
     }
 
     fun bilingual(value: Boolean) {
         settings.bilingual = value
-        refresh(TranslationChange.DISPLAY_MODE)
+        refresh(TranslationChange.DisplayMode)
     }
 
     fun cache(value: Boolean) {
@@ -72,7 +72,7 @@ internal class TranslationSettingsActions(
     fun selectProvider(provider: TranslationProvider<*>) {
         if (settings.translationProvider == provider) return
         settings.translationProvider = provider
-        refresh(TranslationChange.REBIND)
+        refresh(TranslationChange.Rebind)
     }
 
     private fun clearCacheFiles(context: Context) = runCatching { TranslationCache.clear(context) }.isSuccess
@@ -108,7 +108,7 @@ internal class TranslationSettingsActions(
         if (task != null) return
         settings.clearTranslation(form.provider)
         form.onCleared()
-        refresh(TranslationChange.REBIND)
+        refresh(TranslationChange.Engine(form.provider))
         status.success(strings[R.string.translation_clear_success])
     }
 
@@ -120,7 +120,7 @@ internal class TranslationSettingsActions(
         onSaved: () -> Unit,
         selectAsDefault: Boolean = false,
     ) {
-        if (task != null || !settings.translationEnabled) return
+        if (task != null || !settings.translationEnabled || form?.canSubmit == false) return
         val resolved = settings.translationTarget ?: TranslationLanguage.automatic(owner)
         val buildEngine = form?.snapshot()
         form?.cancelPending()
@@ -149,9 +149,9 @@ internal class TranslationSettingsActions(
                     status.success(strings[R.string.translation_test_success])
                 }
             } else {
-                settings.saveTranslationEngine(engine, selectAsDefault)
+                val change = settings.saveTranslationEngine(engine, selectAsDefault)
                 form?.onSaved()
-                refresh(TranslationChange.REBIND)
+                change?.let(refresh)
                 onSaved()
                 status.success(strings[R.string.translation_save_success])
             }

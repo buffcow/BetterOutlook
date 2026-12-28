@@ -29,6 +29,9 @@ internal abstract class TranslationEngine(
     /** Stages provider-specific settings without changing other providers or committing the editor. */
     open fun writeTo(editor: SharedPreferences.Editor) = Unit
 
+    /** Compares saved settings only. Runtime request statistics and transient throttling are irrelevant. */
+    open fun sameConfiguration(other: TranslationEngine?): Boolean = this === other
+
     /**
      * Returns the configuration fields included in the cache digest alongside the provider ID
      * and resolved [target]. Include the effective endpoint or prompt. Never supply plaintext keys.

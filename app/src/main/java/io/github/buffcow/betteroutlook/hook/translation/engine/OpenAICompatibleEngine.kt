@@ -48,6 +48,15 @@ internal class OpenAICompatibleEngine private constructor(
 
     fun decryptKey(): String = TranslationCredential.decrypt(encrypted, endpoint)
 
+    override fun sameConfiguration(other: TranslationEngine?) =
+        other is OpenAICompatibleEngine && other.address == address && other.model == model &&
+                other.encrypted == encrypted && other.streaming == streaming && other.disableReasoning == disableReasoning
+
+    // Use the same URL identity as the credential binding, without DNS lookups on the UI thread.
+    fun matchesAddress(value: String): Boolean = runCatching {
+        endpointFor(value).toExternalForm() == endpoint.toExternalForm()
+    }.getOrDefault(false)
+
     override fun requestHeaders() = authorization(decryptKey())
 
     override fun translateBatch(
@@ -153,12 +162,14 @@ internal class OpenAICompatibleEngine private constructor(
             key: String,
             streaming: Boolean,
             disableReasoning: Boolean,
+            previous: OpenAICompatibleEngine?,
         ): OpenAICompatibleEngine {
             val endpoint = validatedEndpoint(address, key)
             if (model.isBlank() || model.any { it.isISOControl() }) {
                 throw TranslationFailure(R.string.translation_error_model)
             }
-            val encrypted = TranslationCredential.encrypt(key, endpoint)
+            val existing = previous?.takeIf { it.matchesAddress(address) }?.encrypted
+            val encrypted = TranslationCredential.encrypt(key, endpoint, existing)
             return OpenAICompatibleEngine(address, model, encrypted, streaming, disableReasoning)
         }
 

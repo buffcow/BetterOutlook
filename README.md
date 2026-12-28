@@ -49,7 +49,8 @@ Microsoft Translator is the default engine. Configure translation under **Settin
 Tap a translator under **Default translator** to edit, test, save, or clear its configuration. Connection tests for AI Translator
 report latency and whether streaming is supported. Use the radio button on the right to choose the default engine (unconfigured
 engines are disabled); saving an editor does not change the default. Keys are protected by Android Keystore and filled back into
-the password field when editing.
+the password field when editing. Changing the AI endpoint clears the key filled in for the previous endpoint.
+If the saved key cannot be read, enter it again before testing or saving.
 
 **Target language** defaults to **Auto** (following Outlook, then the system locale, then English) and can be fixed globally or
 overridden for a single message above the body. Use **…** on the translation bar to switch between **Translation only** and

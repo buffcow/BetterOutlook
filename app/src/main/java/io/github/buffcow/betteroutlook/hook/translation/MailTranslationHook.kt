@@ -200,14 +200,31 @@ internal class MailTranslationHook(
     fun onSettingChanged(change: TranslationChange) {
         if (stopped) return
         when (change) {
-            TranslationChange.DISPLAY_MODE -> {
+            TranslationChange.DisplayMode -> {
                 val showBoth = settings.bilingual
                 sessions.values.toList().forEach { it.updateMode(showBoth) }
                 return
             }
+
+            is TranslationChange.Engine -> {
+                // A per-message choice may differ from the default in either direction.
+                // Invalidate only work that actually used the edited credentials.
+                val isDefault = settings.translationProvider == change.provider
+                for (view in attached.keys.toList()) {
+                    val session = sessions[view]
+                    if (session == null) {
+                        // The previously unconfigured default can now offer a translation bar.
+                        if (isDefault) schedule(view)
+                    } else if (session.provider == change.provider) {
+                        remove(view)
+                        reconcile(view, restoring = session)
+                    }
+                }
+                return
+            }
             // Cancel the old provider's requests before rebinding open messages.
-            TranslationChange.REBIND -> sessions.keys.toList().forEach(::remove)
-            TranslationChange.BAR_TIMING -> Unit
+            TranslationChange.Rebind -> sessions.keys.toList().forEach(::remove)
+            TranslationChange.BarTiming -> Unit
         }
         attached.keys.toList().forEach(::schedule)
     }
@@ -222,7 +239,7 @@ internal class MailTranslationHook(
     }
 
     @Synchronized
-    private fun reconcile(view: WebView) {
+    private fun reconcile(view: WebView, restoring: Session? = null) {
         if (stopped) return
         runCatching {
             val active = view.isAttachedToWindow && !renderer.destroyed(view)
@@ -231,8 +248,7 @@ internal class MailTranslationHook(
                 return remove(view)
             }
             val reading = attached.getOrPut(view) { Reading() }
-            val engine = if (settings.translationEnabled) settings.translationEngine() else null
-            val body = if (engine != null) bodyOf(view) else null
+            val body = if (settings.translationEnabled) bodyOf(view) else null
             val message = if (body != null) renderer.current(view) else null
             val previous = sessions[view]
             if (previous != null) {
@@ -242,7 +258,11 @@ internal class MailTranslationHook(
                 }
                 remove(view)
             }
-            if (message == null || body == null || engine == null) return
+            if (message == null || body == null) return
+            // Keep a temporary selection on this message only. If the provider was
+            // cleared, return to the configured default without starting a request.
+            val selected = restoring?.takeIf { it.reading === reading && it.message == message }?.provider
+            val engine = selected?.let { settings.translationEngine(it) } ?: settings.translationEngine() ?: return
             val session = Session(view, body, message, reading, engine)
             sessions[view] = session
             session.bind()
@@ -272,6 +292,7 @@ internal class MailTranslationHook(
         val reading: Reading,
         private var engine: TranslationEngine,
     ) {
+        val provider get() = engine.provider
         private val script = TranslationScript()
         private val bar by lazy(LazyThreadSafetyMode.NONE) { TranslationBar(body.context) }
         private var barState = BarState.UNBOUND

@@ -102,7 +102,8 @@
     <string name="translation_error_azure_key">Enter an Azure Translator key</string>
     <string name="translation_error_key_format">Check the API key format</string>
     <string name="translation_error_url">Enter an HTTPS URL without query parameters</string>
-    <string name="translation_error_key_unavailable">Re-enter the API key</string>
+    <string name="translation_key_loading">Loading saved key…</string>
+    <string name="translation_error_key_unavailable">Key unavailable. Enter it again.</string>
     <string name="translation_error_truncated">Model output was truncated</string>
     <string name="translation_error_azure_auth">Check the Azure key, region and permissions</string>
     <string name="translation_error_edge">Microsoft Translator unavailable (HTTP %1$d)</string>

@@ -22,6 +22,9 @@ internal class AzureTranslatorEngine private constructor(
 ) : MicrosoftTranslationEngine(Companion, Companion::endpoint, maxSegments = 512, maxCharacters = 40_000) {
     override fun cacheParameters(target: TranslationLanguage) = super.cacheParameters(target) + listOf(region, encrypted)
 
+    override fun sameConfiguration(other: TranslationEngine?) =
+        other is AzureTranslatorEngine && other.region == region && other.encrypted == encrypted
+
     fun decryptKey(): String = TranslationCredential.decrypt(encrypted, credentialEndpoint)
 
     override fun requestHeaders() = buildMap {
@@ -63,13 +66,13 @@ internal class AzureTranslatorEngine private constructor(
             editor.remove(KEY).remove(REGION)
         }
 
-        fun fromInput(region: String, key: String): AzureTranslatorEngine {
+        fun fromInput(region: String, key: String, previous: AzureTranslatorEngine?): AzureTranslatorEngine {
             val location = region.lowercase().let { if (it == "global") "" else it }
             if (!location.matches(Regex("[a-z0-9-]{0,64}"))) {
                 throw TranslationFailure(R.string.translation_error_region)
             }
             if (key.isEmpty()) throw TranslationFailure(R.string.translation_error_azure_key)
-            val encrypted = TranslationCredential.encrypt(key, credentialEndpoint)
+            val encrypted = TranslationCredential.encrypt(key, credentialEndpoint, previous?.encrypted)
             return AzureTranslatorEngine(location, encrypted)
         }
     }
