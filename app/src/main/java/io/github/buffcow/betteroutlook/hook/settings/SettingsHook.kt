@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ContextWrapper
 import android.view.View
 import android.widget.Toast
+import io.github.buffcow.betteroutlook.BuildConfig
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.dexkit.DexKitResolver
 import io.github.buffcow.betteroutlook.dexkit.SettingsTargets
@@ -84,7 +85,7 @@ internal class SettingsHook(
             // Only category, titleString, icon and the private deepLinkUri are explicit.
             return constructor.newInstance(
                 more.get(null), title, null, null, null, null, null, null, icon, null, false, null,
-                "io.github.buffcow.betteroutlook/settings", null, null, null, false, null, 0x3EEFC, null
+                "${BuildConfig.APPLICATION_ID}/settings", null, null, null, false, null, 0x3EEFC, null
             )
         }
 

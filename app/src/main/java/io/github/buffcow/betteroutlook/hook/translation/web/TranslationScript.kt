@@ -1,5 +1,6 @@
 package io.github.buffcow.betteroutlook.hook.translation.web
 
+import io.github.buffcow.betteroutlook.BuildConfig
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,7 +22,7 @@ internal class TranslationScript {
     private fun script(body: String) = """
         (() => {
             const root = document.querySelector('.ms-outlook-html-content-root');
-            const key = Symbol.for('io.github.buffcow.betteroutlook.translation');
+            const key = Symbol.for('${BuildConfig.APPLICATION_ID}.translation');
             const token = '$token';
             const state = document[key];
             $body

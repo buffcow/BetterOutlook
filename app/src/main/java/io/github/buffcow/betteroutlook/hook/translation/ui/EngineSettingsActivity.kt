@@ -2,6 +2,7 @@ package io.github.buffcow.betteroutlook.hook.translation.ui
 
 import android.app.AlertDialog
 import android.os.Bundle
+import io.github.buffcow.betteroutlook.BuildConfig
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.activity.ActivityProxyHook
 import io.github.buffcow.betteroutlook.hook.settings.BaseSettingsActivity
@@ -114,6 +115,6 @@ internal class EngineSettingsActivity(
     }
 
     private companion object {
-        const val DRAFT = "io.github.buffcow.betteroutlook.engine.draft"
+        const val DRAFT = "${BuildConfig.APPLICATION_ID}.engine.draft"
     }
 }

@@ -1,6 +1,7 @@
 package io.github.buffcow.betteroutlook.hook.settings
 
 import android.app.Activity
+import io.github.buffcow.betteroutlook.BuildConfig
 import io.github.buffcow.betteroutlook.hook.activity.ActivityProxyHook
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
 import io.github.buffcow.betteroutlook.hook.translation.ui.EngineSettingsActivity
@@ -29,7 +30,7 @@ internal class SettingsPages(
     }
 
     companion object {
-        const val MAIN = "io.github.buffcow.betteroutlook.settings"
+        const val MAIN = "${BuildConfig.APPLICATION_ID}.settings"
         const val TRANSLATION = "$MAIN.translation"
         fun engine(provider: TranslationProvider<*>) = "$TRANSLATION.${provider.id}"
     }

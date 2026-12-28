@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import androidx.annotation.StringRes
+import io.github.buffcow.betteroutlook.BuildConfig
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.activity.ActivityProxyHook
 import io.github.buffcow.betteroutlook.hook.settings.ui.SettingsList
@@ -234,6 +235,6 @@ internal abstract class BaseSettingsActivity(
     }
 
     private companion object {
-        const val SCROLL_Y = "io.github.buffcow.betteroutlook.scroll"
+        const val SCROLL_Y = "${BuildConfig.APPLICATION_ID}.scroll"
     }
 }

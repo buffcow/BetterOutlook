@@ -45,6 +45,9 @@ The project targets Java 11 bytecode and uses the Gradle-managed JVM toolchain c
   Keep unrelated behavior separate even when the code looks similar.
 - Keep package names lowercase, classes in `UpperCamelCase`, methods and fields in `lowerCamelCase`, and constants in
   `UPPER_SNAKE_CASE`.
+- Always use `BuildConfig.APPLICATION_ID` for the module's application ID in code. Never hardcode the module package
+  name in runtime strings, including preference names, routes, state keys, cache paths, and embedded scripts.
+  Keep the Gradle `namespace`, source package declarations, imports, and Xposed entry class names explicit.
 - Android resource names should stay `lowercase_snake_case`, for example `ic_launcher_round` or `backup_rules.xml`.
 - Prefer updating dependency aliases in `gradle/libs.versions.toml` instead of hardcoding versions in module build files.
 - In Kotlin strings containing a literal `$`, prefer multi-dollar string interpolation over escaping

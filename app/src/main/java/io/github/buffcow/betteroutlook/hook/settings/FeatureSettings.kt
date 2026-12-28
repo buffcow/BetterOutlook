@@ -2,6 +2,7 @@ package io.github.buffcow.betteroutlook.hook.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.buffcow.betteroutlook.BuildConfig
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
@@ -42,7 +43,7 @@ internal class FeatureSettings(loader: ClassLoader) {
     }
 
     private fun open(context: Context): SharedPreferences {
-        return context.getSharedPreferences("io.github.buffcow.betteroutlook", Context.MODE_PRIVATE)
+        return context.getSharedPreferences(BuildConfig.APPLICATION_ID, Context.MODE_PRIVATE)
     }
 
     var blockAds: Boolean
