@@ -24,7 +24,7 @@ internal abstract class TranslationProvider<out T : TranslationEngine>(
     companion object {
         // Both UI surfaces use this order. Persist stable IDs so reordering cannot change a selection.
         val entries: List<TranslationProvider<*>> by lazy {
-            listOf(MicrosoftEdgeEngine, AzureTranslatorEngine, OpenAICompatibleEngine)
+            listOf(MicrosoftEdgeEngine, AzureTranslatorEngine, OpenAICompatibleEngine, DeepLTranslatorEngine)
         }
 
         /** Resolves the persisted provider ID. Unconfigured installations use keyless Microsoft translation. */

@@ -77,7 +77,7 @@ internal class EngineSettingsActivity(
     }
 
     private fun submit(testOnly: Boolean) {
-        actions.submit(provider, form, testOnly, status, list::refresh)
+        actions.submit(provider, form, testOnly, status, onSaved = ::finish)
     }
 
     private fun confirmClear(fields: EngineForm<*>) {

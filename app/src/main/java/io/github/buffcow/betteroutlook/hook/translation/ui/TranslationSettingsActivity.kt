@@ -9,6 +9,8 @@ import io.github.buffcow.betteroutlook.hook.settings.BaseSettingsActivity
 import io.github.buffcow.betteroutlook.hook.settings.SettingsPages
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.AzureTranslatorEngine
+import io.github.buffcow.betteroutlook.hook.translation.engine.DeepLTranslatorEngine
+import io.github.buffcow.betteroutlook.hook.translation.engine.MicrosoftEdgeEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.OpenAICompatibleEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
@@ -56,6 +58,7 @@ internal class TranslationSettingsActivity(
                 val icon = when (provider) {
                     OpenAICompatibleEngine -> "chat_sparkle"
                     AzureTranslatorEngine -> "cloud"
+                    DeepLTranslatorEngine -> "local_language"
                     else -> "book_globe"
                 }
                 radioNavigate(
@@ -143,8 +146,8 @@ internal class TranslationSettingsActivity(
         val configured = settings.translationEngine(provider) != null
         return strings[when {
             !configured -> R.string.settings_not_configured
-            provider == AzureTranslatorEngine || provider == OpenAICompatibleEngine -> R.string.settings_configured
-            else -> R.string.settings_no_key
+            provider == MicrosoftEdgeEngine -> R.string.settings_no_key
+            else -> R.string.settings_configured
         }]
     }
 

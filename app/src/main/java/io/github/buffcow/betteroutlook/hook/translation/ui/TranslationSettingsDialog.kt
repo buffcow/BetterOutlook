@@ -262,7 +262,10 @@ internal class TranslationSettingsDialog(
 
     private fun submit(testOnly: Boolean) {
         cacheStatus.visibility = View.GONE
-        actions.submit(selectedProvider, selectedForm, testOnly, status, ::updateForm, selectAsDefault = true)
+        actions.submit(selectedProvider, selectedForm, testOnly, status, selectAsDefault = true) {
+            updateForm()
+            status.success(strings[R.string.translation_save_success])
+        }
     }
 
     private fun refreshAvailability() {

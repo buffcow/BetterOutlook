@@ -35,7 +35,9 @@ internal class TranslationFailure(
         private set
     var retryAfterMillis: Long? = null
         private set
-    val oversized get() = status == 413 || messageId == R.string.translation_error_truncated
+    val oversized
+        get() = status == 413 || messageId == R.string.translation_error_truncated ||
+                messageId == R.string.translation_error_too_long
     val invalidResponse get() = messageId == R.string.translation_error_response
 
     fun withResponse(code: Int, delay: Long?) = apply {

@@ -117,8 +117,8 @@ internal class TranslationSettingsActions(
         form: EngineForm<*>?,
         testOnly: Boolean,
         status: TranslationStatusView,
-        onSaved: () -> Unit,
         selectAsDefault: Boolean = false,
+        onSaved: () -> Unit,
     ) {
         if (task != null || !settings.translationEnabled || form?.canSubmit == false) return
         val resolved = settings.translationTarget ?: TranslationLanguage.automatic(owner)
@@ -148,12 +148,12 @@ internal class TranslationSettingsActions(
                 } else {
                     status.success(strings[R.string.translation_test_success])
                 }
+                form?.onTestSucceeded()
             } else {
                 val change = settings.saveTranslationEngine(engine, selectAsDefault)
                 form?.onSaved()
                 change?.let(refresh)
                 onSaved()
-                status.success(strings[R.string.translation_save_success])
             }
         }
     }

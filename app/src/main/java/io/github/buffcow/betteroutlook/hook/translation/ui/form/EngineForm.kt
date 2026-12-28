@@ -23,6 +23,7 @@ import io.github.buffcow.betteroutlook.hook.settings.ui.SettingsPalette
 import io.github.buffcow.betteroutlook.hook.settings.ui.SettingsSwitch
 import io.github.buffcow.betteroutlook.hook.settings.ui.bindSwitchAccessibility
 import io.github.buffcow.betteroutlook.hook.translation.engine.AzureTranslatorEngine
+import io.github.buffcow.betteroutlook.hook.translation.engine.DeepLTranslatorEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.OpenAICompatibleEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
@@ -74,6 +75,10 @@ internal abstract class EngineForm<T : TranslationEngine>(
     abstract fun snapshot(): () -> T
 
     open fun cancelPending() = Unit
+
+    open fun onTestSucceeded() = Unit
+
+    protected open fun onSavedKeyLoaded() = Unit
 
     protected open fun onEdited(input: EditText) = Unit
 
@@ -212,6 +217,7 @@ internal abstract class EngineForm<T : TranslationEngine>(
             } else {
                 setKeyText(value)
                 updateKeyState(KeyState.SAVED)
+                onSavedKeyLoaded()
             }
         }
     }
@@ -339,6 +345,7 @@ internal abstract class EngineForm<T : TranslationEngine>(
         ) = buildMap {
             if (only == null || only == AzureTranslatorEngine) put(AzureTranslatorEngine, AzureForm(owner, settings, strings))
             if (only == null || only == OpenAICompatibleEngine) put(OpenAICompatibleEngine, OpenAIForm(owner, settings, strings))
+            if (only == null || only == DeepLTranslatorEngine) put(DeepLTranslatorEngine, DeepLForm(owner, settings, strings))
         }
     }
 }

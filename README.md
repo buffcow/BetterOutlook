@@ -16,7 +16,7 @@ original APK untouched.
 | **Junk Email unread count**    | Shows only unread messages in the Junk Email badge in the folder list and Favorites. Hides the badge at zero.          |        101         |
 | **Prefer Mark as Read**        | Shows **Mark as Read** when you select both read and unread messages in a mail list or search results.                 |        101         |
 | **Fix message scrolling**      | Lets the header and translation bar scroll out of view and restores momentum when swiping through long messages.       |        101         |
-| **Message translation**        | Translate messages with Microsoft Translator, Microsoft Azure or AI Translator. Switch engines in a message.           |        101         |
+| **Message translation**        | Translate with Microsoft Translator, Microsoft Azure, AI Translator or DeepL. Switch engines in a message.             |        101         |
 | **Long and formatted mail**    | Translate in batches, preview completed paragraphs and retry missing text while keeping links and table cells intact.  |        101         |
 | **AI Translator streaming**    | Preview whole paragraphs as they arrive. Up to two AI batches can run at once, including with JSON-only services.      |        101         |
 | **Target language**            | Follow Outlook’s language, choose a fixed language for all accounts or change it for one message.                      |        101         |
@@ -25,6 +25,8 @@ original APK untouched.
 | **Hide the translation bar**   | Hide the bar when the message language matches the target. Simplified and Traditional Chinese count as different.      |        101         |
 | **Reveal the translation bar** | Expand sender and recipient details to show a hidden bar temporarily. Collapse them to restore automatic visibility.   |        101         |
 | **Microsoft Translator**       | Translate messages with the default engine without entering an API key.                                                |        101         |
+| **DeepL Translator**           | Enter a DeepL API key to translate messages. BetterOutlook selects the official endpoint automatically.                |        101         |
+| **DeepL usage**                | Check characters used, the account limit and the remaining balance in DeepL settings. Tap the refresh icon to update.  |        101         |
 | **Bilingual view**             | Show translations below the original paragraphs or display only the translation. Switch views without a new request.   |        101         |
 | **Show translation bar early** | Show the translation bar as soon as the message text is visible, even while images are loading.                        |        101         |
 | **Cache translations**         | Reuse encrypted translations on this device for up to 7 days, even after reopening a message.                          |        101         |
@@ -46,6 +48,13 @@ Microsoft Translator is the default engine. Configure translation under **Settin
 - **AI Translator** works with OpenAI-compatible HTTPS APIs. Enter a base URL (or full `/chat/completions` URL), an API key, and a
   model ID (or pick from `/models`). Streaming with JSON fallback is enabled by default; **Disable reasoning**
   (`reasoning_effort=none`) is optional and off by default.
+- **DeepL Translator** needs only a [DeepL API key](https://developers.deepl.com/docs/getting-started/auth).
+  Keys ending in `:fx` use `api-free.deepl.com`. Other keys use `api.deepl.com`.
+  English translations use US English. For Serbian, DeepL chooses the script even if you select Latin or Cyrillic.
+  Opening the editor with a saved key or running a successful connection test refreshes
+  [account usage](https://developers.deepl.com/api-reference/usage-and-quota/check-usage-and-limits).
+  Tap the refresh icon to check the current key without saving it. A separate key limit appears when available.
+  Usage checks send no message text and run only in DeepL settings.
 
 Tap a translator under **Default translator** to edit, test, save, or clear its configuration. Connection tests for AI Translator
 report latency and whether streaming is supported. Use the radio button on the right to choose the default engine (unconfigured
@@ -65,7 +74,7 @@ changing either option only updates the selection for that message.
 
 **Cache translations** is on by default and stores encrypted paragraph translations locally for up to 7 days. **Clear translation
 cache** removes cached entries for all accounts and is disabled when the cache is empty. Only translate mail you can share with
-your provider; Azure and AI services may charge for tests and translations.
+your provider. Azure, AI services and DeepL may charge for tests and translations.
 
 ## Compatibility
 
