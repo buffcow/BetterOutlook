@@ -21,10 +21,29 @@ internal abstract class TranslationProvider<out T : TranslationEngine>(
     /** Removes only this provider's saved fields. The caller commits the edit. */
     open fun clear(editor: SharedPreferences.Editor) = Unit
 
+    /** Shares a stateless engine across messages without reading credentials from the store. */
+    abstract class Keyless<T : TranslationEngine>(
+        id: String,
+        @StringRes title: Int,
+        @StringRes notice: Int,
+        create: () -> T,
+    ) : TranslationProvider<T>(id, title, notice) {
+        // This engine has no user fields. Only its selection is stored in preferences.
+        private val instance by lazy(create)
+
+        final override fun load(store: SharedPreferences): T = instance
+    }
+
     companion object {
         // Both UI surfaces use this order. Persist stable IDs so reordering cannot change a selection.
         val entries: List<TranslationProvider<*>> by lazy {
-            listOf(MicrosoftEdgeEngine, AzureTranslatorEngine, OpenAICompatibleEngine, DeepLTranslatorEngine)
+            listOf(
+                MicrosoftEdgeEngine,
+                GoogleTranslateEngine,
+                AzureTranslatorEngine,
+                OpenAICompatibleEngine,
+                DeepLTranslatorEngine,
+            )
         }
 
         /** Resolves the persisted provider ID. Unconfigured installations use keyless Microsoft translation. */

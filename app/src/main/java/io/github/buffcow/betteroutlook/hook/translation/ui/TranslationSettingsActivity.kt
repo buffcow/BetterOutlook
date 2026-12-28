@@ -10,7 +10,7 @@ import io.github.buffcow.betteroutlook.hook.settings.SettingsPages
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.AzureTranslatorEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.DeepLTranslatorEngine
-import io.github.buffcow.betteroutlook.hook.translation.engine.MicrosoftEdgeEngine
+import io.github.buffcow.betteroutlook.hook.translation.engine.GoogleTranslateEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.OpenAICompatibleEngine
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationProvider
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
@@ -56,6 +56,7 @@ internal class TranslationSettingsActivity(
             section(R.string.settings_engines)
             TranslationProvider.entries.forEach { provider ->
                 val icon = when (provider) {
+                    GoogleTranslateEngine -> "globe"
                     OpenAICompatibleEngine -> "chat_sparkle"
                     AzureTranslatorEngine -> "cloud"
                     DeepLTranslatorEngine -> "local_language"
@@ -146,7 +147,7 @@ internal class TranslationSettingsActivity(
         val configured = settings.translationEngine(provider) != null
         return strings[when {
             !configured -> R.string.settings_not_configured
-            provider == MicrosoftEdgeEngine -> R.string.settings_no_key
+            provider is TranslationProvider.Keyless<*> -> R.string.settings_no_key
             else -> R.string.settings_configured
         }]
     }

@@ -32,6 +32,7 @@
     <string name="translation_target_auto">Auto (%1$s)</string>
     <string name="translation_target_description">Target language, %1$s</string>
     <string name="translation_engine_edge">Microsoft Translator</string>
+    <string name="translation_engine_google">Google Translate</string>
     <string name="translation_engine_microsoft">Microsoft Azure</string>
     <string name="translation_engine_ai">AI Translator</string>
     <string name="translation_engine_deepl">DeepL Translator</string>
@@ -77,6 +78,7 @@
     <string name="translation_deepl_unlimited">No limit set</string>
     <string name="translation_deepl_key_usage">This key has used %1$s of %2$s characters.</string>
     <string name="translation_edge_notice">No Azure key required. This unofficial Edge translation endpoint may be rate limited or become unavailable. Microsoft receives message text when a new translation is needed. Testing sends only a sample sentence. Settings apply to all accounts.</string>
+    <string name="translation_google_notice">No API key required. This unofficial Google Translate endpoint may be rate limited or become unavailable. Google receives message text when a new translation is needed. Testing sends only a sample sentence. Settings apply to all accounts.</string>
     <string name="translation_notice">%1$s Save each engine separately for all accounts. The provider receives message text for new translations or a sample for testing. Charges may apply.</string>
     <string name="translation_models_credentials">Enter the URL and key, or type a model ID</string>
     <string name="translation_models_loading">Loading models…</string>
@@ -123,6 +125,9 @@
     <string name="translation_error_deepl_quota">DeepL character quota reached. Check your API usage limits.</string>
     <string name="translation_error_edge">Microsoft Translator unavailable (HTTP %1$d)</string>
     <string name="translation_error_edge_limit">Microsoft Translator rate limited. Try again later.</string>
+    <string name="translation_error_google">Google Translate unavailable (HTTP %1$d)</string>
+    <string name="translation_error_google_redirect">Google Translate may require verification (HTTP %1$d). Try again later.</string>
+    <string name="translation_error_google_limit">Google Translate rate limit reached. Try again later.</string>
     <string name="translation_error_auth">Check the API key and permissions</string>
     <string name="translation_error_endpoint">Check the API URL and model</string>
     <string name="translation_error_quota">Rate limit or quota exceeded</string>

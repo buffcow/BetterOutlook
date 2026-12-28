@@ -1,6 +1,5 @@
 package io.github.buffcow.betteroutlook.hook.translation.engine
 
-import android.content.SharedPreferences
 import io.github.buffcow.betteroutlook.R
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
@@ -35,12 +34,7 @@ internal class MicrosoftEdgeEngine private constructor() : MicrosoftTranslationE
         else -> TranslationFailure(R.string.translation_error_edge, code)
     }
 
-    companion object : TranslationProvider<MicrosoftEdgeEngine>(
-        "microsoft_edge", R.string.translation_engine_edge, R.string.translation_edge_notice,
-    ) {
-        // This engine has no user fields. Only its selection is stored in preferences.
-        private val instance by lazy { MicrosoftEdgeEngine() }
-
-        override fun load(store: SharedPreferences): MicrosoftEdgeEngine = instance
-    }
+    companion object : TranslationProvider.Keyless<MicrosoftEdgeEngine>(
+        "microsoft_edge", R.string.translation_engine_edge, R.string.translation_edge_notice, ::MicrosoftEdgeEngine,
+    )
 }

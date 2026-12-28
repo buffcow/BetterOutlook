@@ -89,7 +89,7 @@ internal abstract class TranslationEngine(
         }
     }
 
-    /** Builds authentication headers once per translation. The default sends no credentials. */
+    /** Builds authentication and content headers once per translation. The default sends no credentials. */
     protected open fun requestHeaders(): Map<String, String> = emptyMap()
 
     /**

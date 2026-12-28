@@ -1,5 +1,5 @@
 /**
- * Runs cancellable OpenAI-compatible chat and Microsoft Translator requests.
+ * Runs cancellable OpenAI-compatible chat, Microsoft Translator, Google Translate and DeepL requests.
  * Exposes only sanitized errors to the UI.
  *
  * @author qingyu
@@ -130,9 +130,9 @@ internal class TranslationClient {
         fun request(
             endpoint: URL,
             headers: Map<String, String>,
-            json: String? = null,
+            body: String? = null,
             httpError: (Int) -> TranslationFailure = { TranslationFailure.http(it) },
-        ): String = request(endpoint, headers, json, { code, _ -> httpError(code) }, acceptStream = false) { reader ->
+        ): String = request(endpoint, headers, body, { code, _ -> httpError(code) }, acceptStream = false) { reader ->
             reader.readText()
         }
 
@@ -140,14 +140,14 @@ internal class TranslationClient {
         fun <T> request(
             endpoint: URL,
             headers: Map<String, String>,
-            json: String?,
+            body: String?,
             httpError: (Int, String?) -> TranslationFailure,
             acceptStream: Boolean,
             deadline: RequestDeadline? = null,
             decode: (BufferedReader) -> T,
         ): T {
             ensureRequestActive()
-            val payload = json?.toByteArray()
+            val payload = body?.toByteArray()
             val http = endpoint.openConnection() as HttpsURLConnection
             connections.add(http)
             try {
@@ -159,12 +159,13 @@ internal class TranslationClient {
                     useCaches = false
                     connectTimeout = 15_000
                     readTimeout = if (payload == null) 15_000 else 60_000
+                    // Engines that submit form data override the JSON default in their headers.
+                    if (payload != null) setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     headers.forEach { (name, value) -> setRequestProperty(name, value) }
                     setRequestProperty("Accept", if (acceptStream) "text/event-stream, application/json" else "application/json")
                     if (payload != null) {
                         doOutput = true
                         setFixedLengthStreamingMode(payload.size)
-                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
                         outputStream.use {
                             ensureRequestActive()
                             deadline?.checkTime()
