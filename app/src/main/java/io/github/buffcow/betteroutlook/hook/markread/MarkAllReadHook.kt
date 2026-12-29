@@ -94,8 +94,8 @@ internal class MarkAllReadHook(
             val count = confirmation.findMethod("computeUnreadCountForTarget", 1)
             hooks.intercept("mail.markRead.unreadCount", count) { chain ->
                 val total = runCatching {
-                    if (stopped) null else dialog.takeInboxCount(requireNotNull(chain.args[0]))
-                }.onFailure { logError("Unable to count both inbox tabs", it) }.getOrNull()
+                    if (stopped) null else dialog.takeUnreadCount(requireNotNull(chain.args[0]))
+                }.onFailure { logError("Unable to count unread messages for the mark-read action", it) }.getOrNull()
                 total ?: chain.proceed()
             }
         }.onFailure { logError("Unable to install mark-read count hook", it) }
@@ -156,7 +156,7 @@ internal class MarkAllReadHook(
 
     // Hx can deliver several notifications for one operation from a background thread.
     @Synchronized
-    private fun scheduleRefresh() {
+    fun scheduleRefresh() {
         with(main) {
             if (!stopped && ::toolbar.isInitialized && !hasCallbacks(refresh)) post(refresh)
         }

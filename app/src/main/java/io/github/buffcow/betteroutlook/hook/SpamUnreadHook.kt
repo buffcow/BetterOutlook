@@ -20,6 +20,7 @@ internal class SpamUnreadHook(
     private val loader: ClassLoader,
     private val hooks: HookRegistry,
     private val settings: FeatureSettings,
+    private val refreshMarkRead: () -> Unit,
 ) : HookInstaller() {
     private val panes = WeakHashMap<Any, Method>()
 
@@ -67,14 +68,21 @@ internal class SpamUnreadHook(
             // DisplayCount stays constant when a message is read. Keep Outlook's normal event
             // batching and let its notification-end handler reload the pane once per batch.
             val needed = chain.proceed()
-            if (needed == true || !settings.spamUnreadOnly) return@intercept needed
+            if (needed == true) return@intercept needed
+            val updateBadge = settings.spamUnreadOnly
+            if (!updateBadge && !settings.markAllRead) return@intercept needed
             runCatching {
                 val event = chain.args[0]
                 val changed = properties.invokeUnwrapped(event) as? IntArray
                 if (changed == null || UNREAD_COUNT !in changed) return@runCatching false
                 val source = changedObject.invokeUnwrapped(event)
                 // Some notifications carry only the property IDs. Reload to resolve the folder.
-                source == null || (view.isInstance(source) && folderType.invokeUnwrapped(null, source) === spam)
+                if (source != null && (!view.isInstance(source) || folderType.invokeUnwrapped(null, source) !== spam)) {
+                    return@runCatching false
+                }
+                // With the total-count badge, the pane skips reloading and won't refresh the toolbar.
+                if (!updateBadge) refreshMarkRead()
+                updateBadge
             }.getOrElse {
                 logError("Unable to check Junk Email count changes", it)
                 needed

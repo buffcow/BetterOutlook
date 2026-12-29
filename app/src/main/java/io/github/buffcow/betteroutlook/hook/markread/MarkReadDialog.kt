@@ -37,7 +37,7 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
     private val fragments = WeakHashMap<Any, WeakReference<Any>>()
     private val getters = mutableMapOf<Pair<Class<*>, String>, Method>()
     private val dialogs = mutableMapOf<Any, View>()
-    private val inboxCounts = mutableMapOf<WeakReference<Any>, () -> Int>()
+    private val unreadCounts = mutableMapOf<WeakReference<Any>, () -> Int>()
     private var stopped = false
 
     fun bind(fragment: Any) {
@@ -83,7 +83,9 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
 
         // Hx counts Other separately when Focused Inbox is active. Both tabs are affected.
         val focused = ui.read("getFocusEnabled") as Boolean
-        if (unreadCount(folders, selected, focused) <= 0) return null
+        val spam = type.name == "Spam"
+        val count = if (spam) spamUnreadCount(matches) else unreadCount(folders, selected, focused)
+        if (count <= 0) return null
         val name = folder.read("getName") as? String ?: return null
         return open@{
             if (fragment in dialogs) return@open
@@ -101,8 +103,13 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
                     if (fragments[viewModel]?.get() !== fragment) return@render false
                     if (activeListState(fragment, viewModel, classicNavigation) == null) return@render false
                     if (current.invokeUnwrapped(folders, taskId) != selected) return@render false
-                    if (inbox && focused) {
-                        rememberInboxCount(scope) { unreadCount(folders, selected, focused) }
+                    if (spam) {
+                        // Recheck after the dialog. Only pass the count to Outlook's IO coroutine.
+                        val remaining = spamUnreadCount(getFolders.invokeUnwrapped(folders, selected) as List<*>)
+                        if (remaining <= 0) return@render false
+                        rememberUnreadCount(scope) { remaining }
+                    } else if (inbox && focused) {
+                        rememberUnreadCount(scope) { unreadCount(folders, selected, focused) }
                     }
                     true
                 }
@@ -138,23 +145,30 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
         }
     }
 
+    // HxFolder.getUnreadCount() returns DisplayCount, which includes read mail in Junk Email.
+    // Use each account's underlying HxView regardless of the folder badge preference.
+    private fun spamUnreadCount(matches: List<*>): Int = matches.sumOf { folder ->
+        val view = folder?.read("getHxView") ?: return@sumOf 0
+        (view.read("getUnreadCount") as Int).coerceAtLeast(0)
+    }
+
     private fun unreadCount(folders: Any, selected: Any, focused: Boolean): Int {
         return unread.invokeUnwrapped(folders, selected, false, focused, false) as Int
     }
 
     // Outlook computes the snackbar count on its IO coroutine immediately before marking.
     @Synchronized
-    private fun rememberInboxCount(scope: Any, lookup: () -> Int) {
-        with(inboxCounts) {
+    private fun rememberUnreadCount(scope: Any, lookup: () -> Int) {
+        with(unreadCounts) {
             keys.removeAll { it.get() == null }
             put(WeakReference(scope), lookup)
         }
     }
 
     // Match by identity so a drawer action for the same folder cannot consume this lookup.
-    fun takeInboxCount(scope: Any): Int? {
+    fun takeUnreadCount(scope: Any): Int? {
         val lookup = synchronized(this) {
-            with(inboxCounts) {
+            with(unreadCounts) {
                 val key = keys.firstOrNull { it.get() === scope } ?: return null
                 remove(key)
             }
