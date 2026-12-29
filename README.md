@@ -67,6 +67,7 @@ with Google. Save an empty address to restore direct access.
 | Component | Requirement                    |
 |-----------|--------------------------------|
 | Android   | 10 (API 29) or later           |
+| ABI       | `arm64-v8a` only               |
 | LSPosed   | Modern Xposed API 101 or later |
 | Outlook   | `com.microsoft.office.outlook` |
 

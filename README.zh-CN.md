@@ -58,6 +58,7 @@ BetterOutlook 从日常阅读和管理邮件的细节入手，让收发邮件更
 | 组件    | 要求                               |
 |---------|------------------------------------|
 | Android | 10（API 29）及以上                 |
+| ABI     | 仅支持 `arm64-v8a`                 |
 | LSPosed | 支持现代 Xposed API 101 及以上版本 |
 | Outlook | `com.microsoft.office.outlook`     |
 
