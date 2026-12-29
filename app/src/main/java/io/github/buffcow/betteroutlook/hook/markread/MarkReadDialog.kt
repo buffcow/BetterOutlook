@@ -59,8 +59,9 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
 
     // Both visibility and the actual click take a fresh snapshot. Never cache a target
     // across a folder change, or replace a missing folder ID with an all-accounts operation.
-    fun confirmation(viewModel: Any, taskId: Int, ui: Any): (() -> Unit)? {
+    fun confirmation(viewModel: Any, taskId: Int, classicNavigation: Any?): (() -> Unit)? {
         val fragment = fragments[viewModel]?.get() ?: return null
+        val ui = activeListState(fragment, viewModel, classicNavigation) ?: return null
         val owner = activity.invokeUnwrapped(fragment) as? Activity ?: return null
         if (owner.run { isFinishing || isDestroyed || this.taskId != taskId }) return null
         val folders = manager.invokeUnwrapped(fragment) ?: return null
@@ -98,6 +99,7 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
                 prompt.render(host, fragment, account, inbox, name, scope) { confirmed ->
                     if (!dismiss(fragment, host) || !confirmed) return@render false
                     if (fragments[viewModel]?.get() !== fragment) return@render false
+                    if (activeListState(fragment, viewModel, classicNavigation) == null) return@render false
                     if (current.invokeUnwrapped(folders, taskId) != selected) return@render false
                     if (inbox && focused) {
                         rememberInboxCount(scope) { unreadCount(folders, selected, focused) }
@@ -110,6 +112,29 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
                 dismiss(fragment, host)
                 throw error
             }
+        }
+    }
+
+    private fun activeListState(fragment: Any, viewModel: Any, classicNavigation: Any?): Any? {
+        with(fragment) {
+            if (read("isResumed") != true || read("isVisible") != true || read("isMenuVisible") != true) return null
+            if ((read("getView") as? View)?.isShown != true) return null
+        }
+        // Classic navigation can show a secondary destination unrelated to the selected conversation.
+        classicNavigation?.run {
+            if (read("getActiveNavigationId") != MAIL_NAVIGATION_ID) return null
+            if (read("isDetailPaneVisible")?.read("getValue") != false) return null
+            // Match Outlook's DetailNavigationAwareVisibility during the return transition.
+            if (read("isUiIdle")?.read("getValue") != true) return null
+        }
+        // The Compose toolbar derives detail visibility from this index one composition later.
+        // Read the source directly so a fast click cannot act on a folder behind the reading pane.
+        return with(viewModel) {
+            val opened = read("getOpenedConversationDataState")?.read("getValue") ?: return null
+            with(opened) {
+                if (read("getOpenedConversationIndex") != -1 || read("getOpenedConversationIdBundle") != null) return null
+            }
+            read("getUiState")?.read("getValue")?.takeIf { it.read("getInActionMode") == false }
         }
     }
 
@@ -166,6 +191,7 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
     }
 
     private companion object {
+        const val MAIL_NAVIGATION_ID = "MailCoreNavigationAppContributionV2"
         val EXCLUDED_TYPES = setOf("Outbox", "OnlineArchive", "GroupMail", "People", "Root")
     }
 }

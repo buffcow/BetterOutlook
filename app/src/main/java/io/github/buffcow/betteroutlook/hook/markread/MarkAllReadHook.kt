@@ -61,6 +61,8 @@ internal class MarkAllReadHook(
                 dialog.bind(requireNotNull(fragment))
                 scheduleRefresh()
             }
+            after("pause", findMethod("onPause")) { _, _ -> scheduleRefresh() }
+            after("secondaryPane", findMethod("onSecondaryViewVisibilityChanged", 2)) { _, _ -> scheduleRefresh() }
             after("destroy", findMethod("onDestroyView")) { fragment, _ ->
                 dialog.unbind(requireNotNull(fragment))
                 scheduleRefresh()
@@ -77,6 +79,9 @@ internal class MarkAllReadHook(
             "com.microsoft.office.outlook.mailui.actions.composable.MarkFolderReadDialogViewModel"
         )
         val list = loader.loadClass("com.microsoft.office.outlook.mailui.hxsupport.ConversationListViewModel")
+        // Opening a conversation can keep the list resumed and leave its folder unchanged.
+        after("conversation", list.findMethod("setOpenedConversationData", 1)) { _, _ -> scheduleRefresh() }
+        after("actionMode", list.findMethod("setInActionMode", 1)) { _, _ -> scheduleRefresh() }
         after("selection", list.findMethod($$"folderSelectionListener$lambda$0", 5)) { _, _ -> scheduleRefresh() }
         after("contents", changes.findMethod("handleMessageListEntryChanges", 4)) { _, _ -> scheduleRefresh() }
         // The other inbox tab can receive mail without changing the visible collection.
@@ -121,6 +126,11 @@ internal class MarkAllReadHook(
             )
             val menu = navigation.findMethod($$"compose$lambda$0", 3)
             val targets = ClassicToolbarTargets(menu.parameterTypes[0], resolver)
+            // Outlook applies MenuItem visibility just after this predicate returns. Post one
+            // refresh for the batch. Compose already calls us after rebuilding its action list.
+            after("menuItemVisibility", toolbar.itemVisible) { host, _ ->
+                if (host != null && toolbar.hasClassicMenu(host)) scheduleRefresh()
+            }
             after("menu", menu) { _, args ->
                 toolbar.classic(targets, requireNotNull(args[0]), args[1] as Activity, args[2] as Menu)
             }

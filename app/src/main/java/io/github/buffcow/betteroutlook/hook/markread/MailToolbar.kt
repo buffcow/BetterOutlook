@@ -32,8 +32,6 @@ internal class MailToolbar(
     )
     private val navigation = hostType.findMethod("getNavigationAppHost")
     private val taskId = navigation.returnType.findMethod("getAppTaskId")
-    private val uiState = hostType.findMethod("getUiState")
-    private val value = uiState.returnType.findMethod("getValue")
     private val viewModel = hostType.findField("viewModel")
     private val application = viewModel.type.findMethod("getApplication")
     private val label = loader.loadClass($$"com.microsoft.office.outlook.uistrings.R$string")
@@ -47,16 +45,32 @@ internal class MailToolbar(
     }
     private val target = constructor.parameterTypes[2].getField("NavToolbar").get(null)
     val click = action.findMethod("executeClickAction", 1)
+    val itemVisible by lazy { hostType.findMethod("itemVisible", 1) }
     private val getIcon by lazy { action.findMethod("getIcon") }
     private val buttons = WeakHashMap<Any, Button>()
 
+    // Menu preparation can finish before Outlook publishes the visibility of its own actions.
+    // Only count items from this list's composer, even if another screen uses the same menu.
+    private class ClassicMenu(menu: Menu, item: MenuItem, entries: Map<Int, Any>) {
+        val item = WeakReference(item)
+        private val menu = WeakReference(menu)
+        private val entries = WeakReference(entries)
+
+        fun hasNativeActions(): Boolean {
+            val current = menu.get() ?: return false
+            val ownId = item.get()?.itemId ?: return false
+            return entries.get().orEmpty().keys.any { it != ownId && current.findItem(it)?.isVisible == true }
+        }
+    }
+
     // Keep the contribution alive while hidden, without retaining the toolbar or its host.
-    private class Button(val task: Int, val entry: Any, item: MenuItem?, list: MutableList<Any>?) {
-        private val menuItem = WeakReference(item)
+    private class Button(val task: Int, val entry: Any, val classic: ClassicMenu?, list: MutableList<Any>?) {
         val actions = WeakReference(list)
 
+        fun hasNativeActions(): Boolean = classic?.hasNativeActions() ?: actions.get().orEmpty().any { it !== entry }
+
         fun setVisible(visible: Boolean) {
-            menuItem.get()?.run {
+            classic?.item?.get()?.run {
                 if (isVisible != visible) isVisible = visible
                 return
             }
@@ -77,13 +91,16 @@ internal class MailToolbar(
         host: Any,
         context: Context,
         icon: Int,
-        item: MenuItem? = null,
+        menu: ClassicMenu? = null,
         actions: MutableList<Any>? = null,
     ): Any {
         settings.attach(context)
         val task = taskId.invokeUnwrapped(navigation.invokeUnwrapped(host)) as Int
         val entry = constructor.newInstance(icon, context.getString(label), target, true)
-        buttons[host] = Button(task, entry, item, actions)
+        buttons.put(host, Button(task, entry, menu, actions))?.run {
+            // Retire an old toolbar without toggling a menu item Outlook is reusing.
+            if (menu == null || classic?.item?.get() !== menu.item.get()) setVisible(false)
+        }
         return entry
     }
 
@@ -119,7 +136,7 @@ internal class MailToolbar(
             setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
             setOnMenuItemClickListener(listener)
         }
-        val entry = create(host, activity, icon, item)
+        val entry = create(host, activity, icon, ClassicMenu(menu, item, entries))
         entries[label] = entry
         val rendered = runCatching {
             targets.renderIcon?.invoke(
@@ -132,6 +149,8 @@ internal class MailToolbar(
         if (rendered == null) item.setIcon(icon)
         update(host)
     }
+
+    fun hasClassicMenu(host: Any): Boolean = buttons[host]?.classic != null
 
     fun refresh() {
         buttons.keys.toList().forEach { update(it) }
@@ -150,9 +169,13 @@ internal class MailToolbar(
             return
         }
         val confirm = runCatching {
-            val ui = value.invokeUnwrapped(uiState.invokeUnwrapped(host)) ?: return@runCatching null
-            val model = viewModel.get(host) ?: return@runCatching null
-            dialog.confirmation(model, button.task, ui)
+            with(button) {
+                // A folder or lifecycle refresh can arrive while the native toolbar is still empty.
+                if (!hasNativeActions()) return@runCatching null
+                val model = viewModel.get(host) ?: return@runCatching null
+                val classicNavigation = classic?.let { requireNotNull(navigation.invokeUnwrapped(host)) }
+                dialog.confirmation(model, task, classicNavigation)
+            }
         }.onFailure { logError("Unable to resolve the current mark-read folder", it) }.getOrNull()
         button.setVisible(confirm != null)
         if (open) confirm?.invoke()
