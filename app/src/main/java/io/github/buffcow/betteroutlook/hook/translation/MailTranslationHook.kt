@@ -2,7 +2,6 @@ package io.github.buffcow.betteroutlook.hook.translation
 
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -17,7 +16,6 @@ import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings.TranslationChange
 import io.github.buffcow.betteroutlook.hook.translation.cache.TranslationCache
 import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationEngine
-import io.github.buffcow.betteroutlook.hook.translation.engine.TranslationWork
 import io.github.buffcow.betteroutlook.hook.translation.language.SystemLanguageDetector
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
@@ -50,11 +48,22 @@ internal class MailTranslationHook(
     private val main = Handler(Looper.getMainLooper())
     private val attached = WeakHashMap<WebView, Reading>()
     private val sessions = mutableMapOf<WebView, Session>()
+    private val retained = mutableMapOf<MailKey, MessageTranslation>()
+    private val conversationListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) = Unit
+
+        override fun onViewDetachedFromWindow(view: View) {
+            discard { key, _ -> key.conversation === view }
+        }
+    }
     private lateinit var renderer: Renderer
     private var callbacks = 0
     private var stopped = false
 
     private data class Message(val account: Any, val id: Any, val run: String)
+
+    // A render run identifies one document. The same mail can return in a different WebView.
+    private data class MailKey(val conversation: ViewGroup, val account: Any, val id: Any)
 
     // A completed but inconclusive check is distinct from an unread message. Never retain the sample.
     private class Detection(val message: Message, val source: TranslationLanguage?)
@@ -65,13 +74,37 @@ internal class MailTranslationHook(
         var detection: Detection? = null
     }
 
-    private class Outcome(
-        val work: TranslationWork,
-        val values: TranslationScript.Values?,
-        val failure: TranslationFailure?,
-    )
-
     private enum class BarState { UNBOUND, HIDDEN, SHOWN }
+
+    private fun remember(key: MailKey, translation: MessageTranslation) {
+        if (retained.keys.none { it.conversation === key.conversation }) {
+            key.conversation.addOnAttachStateChangeListener(conversationListener)
+        }
+        retained.put(key, translation)?.cancel()
+    }
+
+    private fun discard(matches: (MailKey, MessageTranslation) -> Boolean) {
+        val conversations = mutableSetOf<ViewGroup>()
+        val it = retained.iterator()
+        while (it.hasNext()) {
+            val (key, translation) = it.next()
+            if (!matches(key, translation)) continue
+            translation.cancel()
+            it.remove()
+            conversations.add(key.conversation)
+        }
+        for (conversation in conversations) {
+            if (retained.keys.none { it.conversation === conversation }) {
+                conversation.removeOnAttachStateChangeListener(conversationListener)
+            }
+        }
+    }
+
+    private fun onTranslationChanged(translation: MessageTranslation) {
+        sessions.values.toList().forEach {
+            if (it.translation === translation) it.onTranslationChanged()
+        }
+    }
 
     private inner class Renderer(type: Class<*>) {
         private val state = type.findMethod("getCurrentState")
@@ -108,6 +141,11 @@ internal class MailTranslationHook(
                 message.invokeUnwrapped(view) ?: return null,
                 runId.invokeUnwrapped(view) as? String ?: return null,
             )
+        }
+
+        fun copyRestricted(view: WebView): Message? {
+            val key = identity(view, allowVisible = true) ?: return null
+            return key.takeIf { copy.invokeUnwrapped(view) != true }
         }
 
         fun current(view: WebView): Message? {
@@ -203,6 +241,7 @@ internal class MailTranslationHook(
         when (change) {
             TranslationChange.DisplayMode -> {
                 val showBoth = settings.bilingual
+                retained.values.forEach { it.bilingual = showBoth }
                 sessions.values.toList().forEach { it.updateMode(showBoth) }
                 return
             }
@@ -211,6 +250,7 @@ internal class MailTranslationHook(
                 // A per-message choice may differ from the default in either direction.
                 // Invalidate only work that actually used the edited credentials.
                 val isDefault = settings.translationProvider == change.provider
+                discard { _, translation -> translation.engine.provider == change.provider }
                 for (view in attached.keys.toList()) {
                     val session = sessions[view]
                     if (session == null) {
@@ -224,7 +264,10 @@ internal class MailTranslationHook(
                 return
             }
             // Cancel the old provider's requests before rebinding open messages.
-            TranslationChange.Rebind -> sessions.keys.toList().forEach(::remove)
+            TranslationChange.Rebind -> {
+                discard { _, _ -> true }
+                sessions.keys.toList().forEach(::remove)
+            }
             TranslationChange.BarTiming -> Unit
         }
         attached.keys.toList().forEach(::schedule)
@@ -259,12 +302,25 @@ internal class MailTranslationHook(
                 }
                 remove(view)
             }
-            if (message == null || body == null) return
+            if (body == null) return
+            val conversation = ancestor(body, "conversations_recycler_view")
+            if (message == null) {
+                if (conversation != null && retained.isNotEmpty()) {
+                    renderer.copyRestricted(view)?.let {
+                        val key = MailKey(conversation, it.account, it.id)
+                        discard { mail, _ -> mail == key }
+                    }
+                }
+                return
+            }
             // Keep a temporary selection on this message only. If the provider was
             // cleared, return to the configured default without starting a request.
             val selected = restoring?.takeIf { it.reading === reading && it.message == message }?.provider
-            val engine = selected?.let { settings.translationEngine(it) } ?: settings.translationEngine() ?: return
-            val session = Session(view, body, message, reading, engine)
+            val key = conversation?.let { MailKey(it, message.account, message.id) }
+            val translation = key?.let(retained::get)
+            val engine = translation?.engine ?: selected?.let { settings.translationEngine(it) }
+            ?: settings.translationEngine() ?: return
+            val session = Session(view, body, message, reading, engine, key, translation)
             sessions[view] = session
             session.bind()
         }.onFailure {
@@ -275,8 +331,10 @@ internal class MailTranslationHook(
 
     // Both row_conversation_message layouts place this FrameLayout in a vertical column.
     // Keep Outlook's child indices inside the body container and the WebView parent intact.
-    private fun bodyOf(view: WebView): ViewGroup? {
-        val id = view.context.outlookResourceId("message_body_container", "id")
+    private fun bodyOf(view: WebView) = ancestor(view, "message_body_container")
+
+    private fun ancestor(view: View, name: String): ViewGroup? {
+        val id = view.context.outlookResourceId(name, "id")
         if (id == 0) return null
         var parent = view.parent
         while (parent is ViewGroup) {
@@ -292,7 +350,13 @@ internal class MailTranslationHook(
         val message: Message,
         val reading: Reading,
         private var engine: TranslationEngine,
+        private val key: MailKey?,
+        translation: MessageTranslation?,
     ) {
+        var translation = translation
+            private set
+        private val running get() = translation?.running == true
+        private val failed get() = translation?.failed
         val provider get() = engine.provider
         private val script = TranslationScript()
         private val bar by lazy(LazyThreadSafetyMode.NONE) { TranslationBar(body.context) }
@@ -301,22 +365,19 @@ internal class MailTranslationHook(
         // Header visibility and language detection are independent. A temporary reveal never
         // cancels the current sample, restarts its deadline or invalidates its result.
         private var checkingLanguage = false
-        private var hideWhenCollapsed = false
+        private var hideWhenCollapsed = translation?.hideWhenCollapsed ?: false
         private val detectionTimeout = Runnable { finishDetection(null, timedOut = true) }
         private val detectionRetry = Runnable { retryDetection() }
         private var retriedDetection = false
         private var sampledEarly = false
-        private var request: TranslationClient.Task? = null
         private var detection: TranslationClient.Task? = null
-        private var target = settings.translationTarget ?: TranslationLanguage.automatic(body.context)
+        private var target = translation?.target ?: settings.translationTarget ?: TranslationLanguage.automatic(body.context)
         private val detectionTarget = target
-        private var bilingual = settings.bilingual
+        private var bilingual = translation?.bilingual ?: settings.bilingual
         private var pendingMode: Boolean? = null
 
         // Keep only the current result so changing the layout never submits mail again.
         private var translations: TranslationScript.Values? = null
-        private var work: TranslationWork? = null
-        private var failed: TranslationFailure? = null
         private var changed = false
         private var pendingUpdate: (() -> Unit)? = null
         private var busy = false
@@ -356,7 +417,7 @@ internal class MailTranslationHook(
         }
 
         fun bind() {
-            evaluate(script.bind()) { result ->
+            evaluate(script.bind(translation?.sources)) { result ->
                 // The first visible pass may still contain a placeholder. Give the DOM two
                 // short chances to settle, then rely on the next native pass or completion.
                 if (result != "1" && bindRetries < 2 && (pendingLayout || renderer.visible(view))) {
@@ -365,6 +426,14 @@ internal class MailTranslationHook(
                     return@evaluate
                 }
                 if (result != "1") return@evaluate remove(view)
+                translation?.let {
+                    // A cached WebView has a fresh document token, even when its mail is unchanged.
+                    translations = null
+                    showBar()
+                    if (sessions[view] !== this) return@evaluate
+                    if (it.extracting) extract(it) else onTranslationChanged()
+                    return@evaluate
+                }
                 if (barState == BarState.UNBOUND && settings.detectMessageLanguage && settings.hideSameLanguageBar) {
                     barState = BarState.HIDDEN
                     val cached = reading.detection
@@ -389,6 +458,7 @@ internal class MailTranslationHook(
             ).apply { setMargins(margin, 0, margin, 0) }
             with(bar) {
                 barState = BarState.SHOWN
+                if (running || failed != null) display(engine.provider, target, translated = false)
                 updateBar()
                 onAction { runAction { toggle() } }
                 onTarget { changeOption { openTargets() } }
@@ -405,7 +475,7 @@ internal class MailTranslationHook(
         private fun restoreCollapsedBar(): Boolean {
             if (barState != BarState.SHOWN || !hideWhenCollapsed) return false
             // Keep Cancel and Show original accessible until the message is back to idle.
-            if (reading.revealed == message || busy || request != null || translations != null) return false
+            if (reading.revealed == message || busy || running || translations != null) return false
             detachBar()
             barState = BarState.HIDDEN
             return true
@@ -436,7 +506,7 @@ internal class MailTranslationHook(
                 if (!current()) return rebind()
                 // An expanded header allows translation before detection finishes. Never reset
                 // the script underneath an extraction, a request or a displayed translation.
-                if (busy || request != null || translations != null) return finishDetection(null)
+                if (busy || running || translations != null) return finishDetection(null)
                 if (barState == BarState.SHOWN) return readSample()
                 // Outlook may have replaced the placeholder root since the first sample.
                 // Re-establish the document token before sampling, while the bar is still hidden.
@@ -496,6 +566,7 @@ internal class MailTranslationHook(
 
         private fun applyDetection(source: TranslationLanguage?) {
             hideWhenCollapsed = source == detectionTarget
+            translation?.hideWhenCollapsed = hideWhenCollapsed
             if (barState == BarState.SHOWN) {
                 restoreCollapsedBar()
             } else if (!hideWhenCollapsed || reading.revealed == message) {
@@ -507,7 +578,11 @@ internal class MailTranslationHook(
                 view.isAttachedToWindow && bodyOf(view) === body && renderer.current(view) == message
 
         private fun updateBar() {
-            if (request != null) return
+            translation?.takeIf { it.running }?.let {
+                bar.loading()
+                bar.progress(it.done, it.total)
+                return
+            }
             val error = failed ?: if (changed) TranslationFailure(R.string.translation_changed) else null
             if (error == null) bar.display(engine.provider, target, translations != null)
             else bar.failure(error, translations != null && failed != null)
@@ -552,20 +627,21 @@ internal class MailTranslationHook(
         private fun onSelectionChanged() {
             // A provider change requires a fresh tap before sharing message text from an idle bar.
             // Discard the old plan before looking up cached paragraphs for the new engine and target.
-            if (translations != null || failed != null) resetTranslation(::startTranslation)
-            else resetTranslation()
+            if (translations != null || failed != null) {
+                forgetTranslation()
+                startTranslation()
+            } else resetTranslation()
         }
 
-        private fun resetTranslation(after: () -> Unit = { restoreCollapsedBar() }) {
-            work = null
-            failed = null
+        private fun resetTranslation() {
+            forgetTranslation()
             changed = false
             if (translations == null) {
                 // A failed request may have no preview. Refresh the selection even in that case.
                 updateBar()
-                after()
+                restoreCollapsedBar()
             } else {
-                display(null, after)
+                display(null) { restoreCollapsedBar() }
             }
         }
 
@@ -590,6 +666,7 @@ internal class MailTranslationHook(
 
         fun updateMode(showBoth: Boolean) {
             // Finish any in-flight WebView update before applying the latest layout preference.
+            translation?.bilingual = showBoth
             if (busy) {
                 pendingMode = showBoth
                 return
@@ -601,14 +678,13 @@ internal class MailTranslationHook(
 
         private fun changeOption(change: () -> Unit) {
             runAction {
-                if (!busy && request == null && current()) change()
+                if (!busy && !running && current()) change()
             }
         }
 
         private fun toggle() {
-            request?.let {
-                it.cancel()
-                request = null
+            if (running) {
+                forgetTranslation()
                 applyWhenReady { resetTranslation() }
                 return
             }
@@ -617,87 +693,54 @@ internal class MailTranslationHook(
                 schedule(view)
                 return
             }
-            when {
-                translations == null -> startTranslation()
-                failed == null && !changed -> resetTranslation()
-                // Measure the restored body before retrying, even if the new extraction fails.
-                else -> display(null) { startTranslation() }
-            }
+            if (translations != null && failed == null && !changed) resetTranslation()
+            else startTranslation()
         }
 
         private fun startTranslation() {
-            val selected = engine
-            val language = target
             val cache = if (settings.cacheTranslations) {
-                TranslationCache(view.context.applicationContext, message.account, selected, language)
+                TranslationCache(view.context.applicationContext, message.account, engine, target)
             } else null
-            bar.loading()
-            evaluate(script.extract()) { value ->
-                if (value == "-1") return@evaluate rebind()
-                failed = null
-                changed = false
-                if (value == "-2") {
-                    failed = TranslationFailure(R.string.translation_error_too_long)
-                    updateBar()
-                    return@evaluate
-                }
-                val previous = work
-                request = settings.translationClient.submit({
-                    ensureActive()
-                    val paragraphs = JSONArray(value).run {
-                        List(length()) { index ->
-                            getJSONArray(index).run { List(length()) { getString(it) } }
-                        }
-                    }
-                    if (paragraphs.isEmpty()) throw TranslationFailure(R.string.translation_error_empty)
-                    val plan = previous?.takeIf { it.sources == paragraphs }
-                        ?: TranslationWork(selected, language, paragraphs).apply {
-                            if (previous != null) resume(previous)
-                        }
-                    var lastPreview = 0L
-                    val task = this
-                    val outcome = runCatching {
-                        plan.run(task, cache, rollback = { rows ->
-                            val corrected = TranslationScript.Values(rows)
-                            main.post { rollbackPreview(task, corrected) }
-                        }) { done, total, snapshot ->
-                            val now = SystemClock.uptimeMillis()
-                            val preview = snapshot?.takeIf { done < total && now - lastPreview >= 500L }
-                                ?.let { TranslationScript.Values(it) }
-                            if (preview != null) lastPreview = now
-                            main.post { progress(task, done, total, preview) }
-                        }
-                    }
-                    ensureActive()
-                    val rows = outcome.getOrNull() ?: plan.snapshot()
-                    val values = if (rows.any { it != null }) TranslationScript.Values(rows) else null
-                    Outcome(plan, values, outcome.exceptionOrNull()?.let(TranslationClient::failure))
-                }) { result ->
-                    val finish = {
-                        request = null
-                        runAction {
-                            if (!current()) return@runAction schedule(view)
-                            val outcome = result.getOrElse {
-                                failed = TranslationClient.failure(it)
-                                updateBar()
-                                return@runAction
-                            }
-                            with(outcome) {
-                                this@Session.work = work
-                                failed = failure
-                                when {
-                                    values != null -> display(values)
-                                    // A failed stream can leave only unconfirmed preview rows.
-                                    translations != null -> display(null) { restoreCollapsedBar() }
-                                    !restoreCollapsedBar() -> updateBar()
-                                }
-                            }
-                        }
-                    }
-                    // A preview may still be measuring in WebView when the last response arrives.
-                    applyWhenReady(finish)
-                }
+            val job = MessageTranslation(
+                engine, target, bilingual, hideWhenCollapsed && !checkingLanguage, cache, translation?.work,
+            )
+            translation = job
+            if (key != null) remember(key, job)
+            changed = false
+            with(bar) {
+                display(engine.provider, target, translated = false)
+                loading()
             }
+            // Measure the restored body before retrying, even if the new extraction fails.
+            if (translations == null) extract(job)
+            else display(null) { if (translation === job) extract(job) }
+        }
+
+        private fun extract(job: MessageTranslation) {
+            fun submit(value: String) {
+                job.submit(value, settings.translationClient, main, this@MailTranslationHook::onTranslationChanged)
+            }
+
+            evaluate(script.extract(), inactive = { value ->
+                // Scrolling can detach the row between the tap and the extraction callback.
+                // Only accept the original, still-copyable document. A replacement binding
+                // takes over an unfinished extraction if Outlook already reused the WebView.
+                if (key != null && retained[key] === job && job.extracting &&
+                    !view.isAttachedToWindow && settings.translationEnabled &&
+                    value.startsWith('[') && renderer.current(view) == message &&
+                    sessions.values.none { it !== this && it.translation === job }
+                ) submit(value)
+            }) { value ->
+                if (translation !== job) return@evaluate
+                if (value == "-1") return@evaluate rebind()
+                submit(value)
+            }
+        }
+
+        private fun forgetTranslation() {
+            val job = translation ?: return
+            translation = null
+            if (key == null) job.cancel() else discard { _, item -> item === job }
         }
 
         // Corrections bypass preview throttling. A later correction, final result or cancellation
@@ -706,22 +749,22 @@ internal class MailTranslationHook(
             if (busy) pendingUpdate = update else update()
         }
 
-        private fun rollbackPreview(task: TranslationClient.Task, corrected: TranslationScript.Values) {
-            if (request !== task || task.cancelled) return
+        fun onTranslationChanged() {
+            if (barState != BarState.SHOWN) return
+            // A preview may still be measuring in WebView when the last response arrives.
             applyWhenReady {
+                val job = translation ?: return@applyWhenReady
                 runAction {
-                    if (!current()) return@runAction rebind()
-                    display(corrected)
+                    if (!current()) return@runAction schedule(view)
+                    val values = job.values
+                    when {
+                        values !== translations && values != null -> display(values)
+                        // A failed stream can leave only unconfirmed preview rows.
+                        values == null && translations != null -> display(null) { restoreCollapsedBar() }
+                        running -> bar.progress(job.done, job.total)
+                        !restoreCollapsedBar() -> updateBar()
+                    }
                 }
-            }
-        }
-
-        private fun progress(task: TranslationClient.Task, done: Int, total: Int, preview: TranslationScript.Values?) {
-            if (request !== task || task.cancelled) return
-            runAction {
-                if (!current()) return@runAction rebind()
-                bar.progress(done, total)
-                if (!busy && preview != null) display(preview)
             }
         }
 
@@ -752,7 +795,8 @@ internal class MailTranslationHook(
                 if (result == "-1") return@evaluate rebind()
                 val layout = JSONArray(result)
                 val height = layout.getInt(0)
-                if (height <= 0) return@evaluate rebind()
+                // Rebinding immediately would repaint the same retained result in a zero-size row.
+                if (height <= 0) return@evaluate remove(view)
                 val wasChanged = changed
                 changed = layout.getBoolean(1)
                 // Images may have loaded since the original height was recorded.
@@ -762,10 +806,10 @@ internal class MailTranslationHook(
             }
         }
 
-        private fun evaluate(source: String, done: (String) -> Unit) {
+        private fun evaluate(source: String, inactive: ((String) -> Unit)? = null, done: (String) -> Unit) {
             busy = true
             try {
-                evaluateInSession(source) { result ->
+                evaluateJavascript(source) { result ->
                     busy = false
                     runCatching {
                         if (current()) {
@@ -786,9 +830,12 @@ internal class MailTranslationHook(
                                 pendingLayout = false
                                 onRenderPass()
                             }
-                        } else schedule(view)
+                        } else {
+                            if (sessions[view] === this) schedule(view)
+                            inactive?.invoke(result)
+                        }
                     }.onFailure {
-                        remove(view)
+                        if (sessions[view] === this) remove(view)
                         logError("Unable to update message translation")
                     }
                 }
@@ -799,12 +846,16 @@ internal class MailTranslationHook(
         }
 
         private fun evaluateInSession(source: String, done: (String) -> Unit) {
+            evaluateJavascript(source) { if (sessions[view] === this) done(it) }
+        }
+
+        private fun evaluateJavascript(source: String, done: (String) -> Unit) {
             callbacks++
             try {
                 view.evaluateJavascript(source) { result ->
                     synchronized(this@MailTranslationHook) {
                         callbacks--
-                        if (sessions[view] === this) done(result.orEmpty())
+                        done(result.orEmpty())
                     }
                 }
             } catch (error: Throwable) {
@@ -816,10 +867,9 @@ internal class MailTranslationHook(
         fun close() {
             stopWatchingLayout()
             cancelDetection()
-            request?.cancel()
-            request = null
+            // Only the conversation owns an off-screen translation. Other layouts stay view-scoped.
+            if (key == null) forgetTranslation()
             pendingUpdate = null
-            work = null
             translations = null
             if (barState == BarState.SHOWN) detachBar()
             if (renderer.destroyed(view)) return
@@ -836,7 +886,8 @@ internal class MailTranslationHook(
     // The bar and WebView callbacks hold this class loader until the message leaves the screen.
     @Synchronized
     fun stopIfIdle(stopOthers: () -> Boolean): Boolean {
-        if (sessions.isNotEmpty() || callbacks != 0 || !settings.translationClient.stopIfIdle(stopOthers)) return false
+        if (sessions.isNotEmpty() || retained.isNotEmpty() || callbacks != 0) return false
+        if (!settings.translationClient.stopIfIdle(stopOthers)) return false
         stopped = true
         main.removeCallbacksAndMessages(null)
         return true

@@ -24,12 +24,12 @@ internal class TranslationScript {
             const root = document.querySelector('.ms-outlook-html-content-root');
             const key = Symbol.for('${BuildConfig.APPLICATION_ID}.translation');
             const token = '$token';
-            const state = document[key];
+            let state = document[key];
             $body
         })()
     """.trimIndent()
 
-    fun bind() = script(
+    fun bind(sources: String? = null) = script(
         """
         if (state) {
             state.restore();
@@ -37,7 +37,7 @@ internal class TranslationScript {
         }
         if (!root) return -1;
         if (!root.textContent.trim()) return 0;
-        document[key] = {
+        state = document[key] = {
             token, root, edits: [], layers: [], sources: [], paint: null, unguard: null, painted: false,
             observer: null, frame: 0, changed: false, pending: [], bilingual: null, rows: [],
             clearDisplay() {
@@ -77,6 +77,7 @@ internal class TranslationScript {
                 return Math.ceil(Math.max(document.documentElement.offsetHeight, bottom + scrollY + padding));
             }
         };
+        ${sources?.let(::restoreSources).orEmpty()}
         return 1;
     """
     )
@@ -115,11 +116,27 @@ internal class TranslationScript {
     """
     )
 
+    // A recycled row has new nodes, possibly in a different order. Index the saved rows by
+    // their original paragraphs and let paint() match the current document by text.
+    private fun restoreSources(sources: String) = """
+        ${collector()}
+        state.sources = JSON.parse(${JSONObject.quote(sources)}).map(row => JSON.stringify(row));
+    """
+
     fun extract() = script(
         """
         $CHECK_DOCUMENT
         if (root !== state.root) return -1;
         state.restore();
+        ${collector()}
+        const groups = state.collect(root);
+        if (!groups) return -2;
+        state.sources = groups.map(group => JSON.stringify(group.texts));
+        return groups.map(group => group.texts);
+    """
+    )
+
+    private fun collector() = """
         $MESSAGE_TEXT
         // Group inline fragments and links on one line. Keep local punctuation, numbers
         // and URLs in the translated line without adding them to the network payload.
@@ -162,12 +179,7 @@ internal class TranslationScript {
             }
             return groups;
         };
-        const groups = state.collect(root);
-        if (!groups) return -2;
-        state.sources = groups.map(group => JSON.stringify(group.texts));
-        return groups.map(group => group.texts);
     """
-    )
 
     // Only serialized JSON strings enter the script. No HTML parsing, link rewrites or JS interface.
     class Values(rows: List<List<String>?>) {
