@@ -20,6 +20,7 @@ import io.github.buffcow.betteroutlook.hook.translation.language.SystemLanguageD
 import io.github.buffcow.betteroutlook.hook.translation.language.TranslationLanguage
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationClient
 import io.github.buffcow.betteroutlook.hook.translation.network.TranslationFailure
+import io.github.buffcow.betteroutlook.hook.translation.ui.MessageScrollAnchor
 import io.github.buffcow.betteroutlook.hook.translation.ui.TranslationBar
 import io.github.buffcow.betteroutlook.hook.translation.web.TranslationScript
 import io.github.buffcow.betteroutlook.logDebug
@@ -359,6 +360,7 @@ internal class MailTranslationHook(
         private val failed get() = translation?.failed
         val provider get() = engine.provider
         private val script = TranslationScript()
+        private val scrollAnchor = key?.let { MessageScrollAnchor(it.conversation, body) }
         private val bar by lazy(LazyThreadSafetyMode.NONE) { TranslationBar(body.context) }
         private var barState = BarState.UNBOUND
 
@@ -476,6 +478,7 @@ internal class MailTranslationHook(
             if (barState != BarState.SHOWN || !hideWhenCollapsed) return false
             // Keep Cancel and Show original accessible until the message is back to idle.
             if (reading.revealed == message || busy || running || translations != null) return false
+            scrollAnchor?.capture()
             detachBar()
             barState = BarState.HIDDEN
             return true
@@ -578,6 +581,8 @@ internal class MailTranslationHook(
                 view.isAttachedToWindow && bodyOf(view) === body && renderer.current(view) == message
 
         private fun updateBar() {
+            // The initial insertion and a later error message can both increase the row height.
+            scrollAnchor?.capture()
             translation?.takeIf { it.running }?.let {
                 bar.loading()
                 bar.progress(it.done, it.total)
@@ -800,6 +805,7 @@ internal class MailTranslationHook(
                 val wasChanged = changed
                 changed = layout.getBoolean(1)
                 // Images may have loaded since the original height was recorded.
+                scrollAnchor?.capture()
                 renderer.resize(view, height)
                 if (wasChanged != changed) updateBar()
                 applied()
@@ -865,6 +871,7 @@ internal class MailTranslationHook(
         }
 
         fun close() {
+            scrollAnchor?.clear()
             stopWatchingLayout()
             cancelDetection()
             // Only the conversation owns an off-screen translation. Other layouts stay view-scoped.

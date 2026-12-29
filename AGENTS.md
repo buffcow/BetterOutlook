@@ -57,6 +57,9 @@ The project targets Java 11 bytecode and uses the Gradle-managed JVM toolchain c
 - For Kotlin 1.9 and newer, use `Enum.entries` instead of `Enum.values()` when iterating, searching,
   or otherwise enumerating enum constants. Use `Enum.values()` only when an actual array is required
   for Java or API interoperability.
+- In Kotlin, prefer `in` and `!in` when two comparisons check the same value against lower and upper bounds.
+  Preserve the original boundaries with `..` for an inclusive upper bound or `..<` for an exclusive one.
+  For example, write `value !in start..<end` for `value < start || value >= end`.
 - Call the top-level `logDebug()` and `logError()` functions from `Logger.kt` directly. Do not pass
   logging functions through constructors unless a class genuinely requires a replaceable logger,
   such as an explicit test seam or a different logging backend.
