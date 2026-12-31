@@ -85,7 +85,9 @@ updates may change the internal methods the module uses.
 
 ## Installation
 
-1. Install the BetterOutlook APK. You can [build it from source](#build-from-source).
+1.
+Open [BetterOutlook Releases in the LSPosed module repository](https://github.com/Xposed-Modules-Repo/io.github.buffcow.betteroutlook/releases).
+Under **Assets**, download and install the `.apk` file. You can also [build the APK from source](#build-from-source).
 2. Enable **BetterOutlook** in LSPosed and confirm that **Microsoft Outlook** is selected in its scope.
 3. Force stop Outlook, then reopen it. **Fix message scrolling** and **Show translation bar early** are off by default.
 

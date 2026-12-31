@@ -74,7 +74,9 @@ BetterOutlook 跟随 Outlook 的语言设置。在 Android 10 和 11 上，如�
 
 ## 安装与启用
 
-1. 安装 BetterOutlook APK，可通过[源码构建](#源码构建)获取。
+1.
+打开 [LSPosed 模块仓库的 BetterOutlook 发布页](https://github.com/Xposed-Modules-Repo/io.github.buffcow.betteroutlook/releases)，
+在 **Assets** 中下载并安装 `.apk` 文件。也可以[从源码构建 APK](#源码构建)。
 2. 在 LSPosed 中启用 **BetterOutlook**，确认作用域已勾选 **Microsoft Outlook**。
 3. 强行停止 Outlook 后重新打开。「修复邮件滚动」和「提前显示翻译栏」默认关闭。
 
