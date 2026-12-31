@@ -90,7 +90,9 @@ The project targets Java 11 bytecode and uses the Gradle-managed JVM toolchain c
   Never hardcode obfuscated names in lookups, comparisons, or fallbacks. Anchor each `DexKitFinder`
   to stable signatures, strings, or code references and require a unique match. Validate cached
   descriptors against the expected owner and signature. Skip the affected hook if resolution fails.
-  Only a cold start may scan DEX files or write the descriptor cache.
+  Use the same cache-first resolution on cold start and hot reload. Invalidate the cache when the
+  Outlook base or split APK fingerprint changes. Load DexKit lazily and scan only for missing or
+  invalid descriptors. Persist validated updates atomically when the installation finishes.
 - Register the resolved `Method` or `Constructor` through `HookRegistry.intercept()` using
   `hooks.intercept(hookId, target) { chain -> ... }`.
   Keep direct `hook(target).intercept(...)` calls inside `HookRegistry` so API 101 uses ordinary hooks.
@@ -116,12 +118,12 @@ The project targets Java 11 bytecode and uses the Gradle-managed JVM toolchain c
 
 - Keep initial loading and hot reload on the same `MainModule.installHooks()` path. Pass the shared
   `HookRegistry` for that installation to each `HookInstaller`.
-- In `onHotReloading()`, verify the Outlook APK fingerprint and all active DexKit descriptors
-  against the disk cache. If verification fails, return `false` before stopping workers or
-  changing hooks so the old generation stays active.
-- During hot reload, resolve DexKit targets from the cache only. Never repair the cache or use
-  SDK probes, member enumeration, or old hook handles to discover missing targets.
+- Create one `DexKitResolver` per installation and close it after the installers finish. Let the
+  incoming module resolve its own targets. Do not gate reload on a DexKit cache preflight or
+  transfer resolver state between module generations. Never use SDK probes, member enumeration,
+  or old hook handles to discover missing targets.
 - In `onHotReloading()`, accept reload only when Outlook's main process and class loader are ready.
+  Decline while settings, translation, or mark-read confirmation is active.
   Stop module-owned workers and unregister external callbacks before accepting. Save only Outlook's
   class loader. Objects created by the old module can keep its class loader alive.
 - In `onHotReloaded()`, reinitialize the module and restore Outlook's loader because startup callbacks

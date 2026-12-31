@@ -2,7 +2,6 @@ package io.github.buffcow.betteroutlook.dexkit
 
 import android.content.pm.ApplicationInfo
 import android.util.AtomicFile
-import io.github.buffcow.betteroutlook.logDebug
 import io.github.buffcow.betteroutlook.logError
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.wrap.DexClass
@@ -25,22 +24,21 @@ import java.util.Properties
 internal class DexKitResolver(
     private val loader: ClassLoader,
     private val info: ApplicationInfo?,
-    private val allowScan: Boolean,
 ) : Closeable {
     private val cache = info?.let { AtomicFile(File(it.dataDir, "cache/betteroutlook-dexkit.properties")) }
     private val descriptors = Properties()
-    private val resolved = mutableMapOf<String, String>()
     private var dirty = false
     private var closed = false
     private val bridge = lazy {
-        check(allowScan) { "Native DexKit scans require a cold start" }
-        System.loadLibrary("dexkit")
-        val host = info
-        if (host != null && host.splitSourceDirs.isNullOrEmpty()) {
-            DexKitBridge.create(host.sourceDir)
-        } else {
-            DexKitBridge.create(loader, true)
-        }
+        // Remember a failed load for this installation so other hooks can use their cached targets.
+        runCatching {
+            System.loadLibrary("dexkit")
+            if (info != null && info.splitSourceDirs.isNullOrEmpty()) {
+                DexKitBridge.create(info.sourceDir)
+            } else {
+                DexKitBridge.create(loader, true)
+            }
+        }.onFailure { logError("Unable to initialize DexKit", it) }.getOrNull()
     }
 
     init {
@@ -63,17 +61,6 @@ internal class DexKitResolver(
                 descriptors.setProperty("apk", fingerprint)
             }
         }
-    }
-
-    // Compare only the descriptors actually used by this generation, including optional targets
-    // that resolved successfully. A new resolver has already checked the current APK fingerprint.
-    class Snapshot(val apk: String, val targets: Map<String, String>)
-
-    fun snapshot(): Snapshot? = descriptors.getProperty("apk")?.let { Snapshot(it, resolved.toMap()) }
-
-    fun canRestore(snapshot: Snapshot): Boolean = with(snapshot) {
-        apk == descriptors.getProperty("apk") && targets.isNotEmpty() &&
-                targets.all { (key, value) -> descriptors.getProperty(key) == value }
     }
 
     fun method(key: String, validate: Method.() -> Boolean, vararg finders: DexKitFinder): Method =
@@ -141,28 +128,23 @@ internal class DexKitResolver(
         check(!closed)
         fun candidate(descriptor: String): T? = runCatching {
             load(descriptor).takeIf(validate)
-        }.getOrNull()?.also { resolved[key] = descriptor }
+        }.getOrNull()
 
-        descriptors.getProperty(key)?.let { descriptor ->
-            candidate(descriptor)?.let { return it }
-            check(allowScan) { "Invalid cached target $key, restart Outlook" }
+        // Validate each descriptor on demand so a warm cache never loads the native library.
+        descriptors.getProperty(key)?.let { saved ->
+            candidate(saved)?.let { return it }
             descriptors.remove(key)
             dirty = true
         }
-        check(allowScan) { "No cached target for $key, restart Outlook" }
-        val activeBridge = bridge.value
+
+        val activeBridge = bridge.value ?: error("DexKit unavailable for $key")
         for (finder in finders) {
             val descriptor = runCatching { finder.find(activeBridge) }
                 .onFailure { logError("DexKit $key lookup failed via ${finder.name}", it) }
                 .getOrNull() ?: continue
-            val result = candidate(descriptor)
-            if (result == null) {
-                logDebug("Rejected $key candidate from ${finder.name}: $descriptor")
-                continue
-            }
+            val result = candidate(descriptor) ?: continue
             descriptors.setProperty(key, descriptor)
             dirty = true
-            logDebug("Resolved $key via ${finder.name}: $descriptor")
             return result
         }
         error("No validated DexKit match for $key")
@@ -172,7 +154,7 @@ internal class DexKitResolver(
         if (closed) return
         closed = true
         if (bridge.isInitialized()) {
-            runCatching { bridge.value.close() }.onFailure { logError("Unable to close DexKit", it) }
+            runCatching { bridge.value?.close() }.onFailure { logError("Unable to close DexKit bridge", it) }
         }
         if (!dirty) return
         val file = cache ?: return

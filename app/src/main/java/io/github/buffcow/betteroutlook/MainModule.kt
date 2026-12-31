@@ -32,7 +32,6 @@ class MainModule : XposedModule() {
     private var miPushMatchHook: MiPushMatchHook? = null
     private var settingsHook: SettingsHook? = null
     private var translationHook: MailTranslationHook? = null
-    private var activeDescriptors: DexKitResolver.Snapshot? = null
 
     @Volatile
     private var outlookClassLoader: ClassLoader? = null
@@ -54,25 +53,11 @@ class MainModule : XposedModule() {
     override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
         val loader = outlookClassLoader ?: return false
         if (getApiVersion() < API_102 || processName != OUTLOOK_PACKAGE) return false
-        val snapshot = activeDescriptors ?: return false
-
-        // The old loader still owns libdexkit during onHotReloaded. Check the same disk cache
-        // the new generation will see before retiring any callbacks or stopping any workers.
-        val reusable = runCatching {
-            DexKitResolver(loader, loader.outlookApplication().applicationInfo, allowScan = false).use {
-                it.canRestore(snapshot)
-            }
-        }.onFailure { logError("Unable to verify DexKit targets before hot reload", it) }.getOrDefault(false)
-        if (!reusable) {
-            logDebug("Hot reload declined: DexKit targets need a cold start")
-            return false
-        }
 
         // Keep the active generation until Outlook's confirmation callbacks have been released.
         val settings = settingsHook ?: return false
         val translation = translationHook ?: return false
         if (!settings.stopIfIdle { translation.stopIfIdle { markAllReadHook?.stop() != false } }) {
-            logDebug("Hot reload declined: settings, translation or mark-read confirmation is still active")
             return false
         }
         miPushMatchHook?.stop()
@@ -141,34 +126,30 @@ class MainModule : XposedModule() {
         info: ApplicationInfo? = null,
     ) {
         val hooks = HookRegistry(oldHooks)
-        var activeResolver: DexKitResolver? = null
         try {
             val settings = FeatureSettings(classLoader)
-            // Only package startup provides ApplicationInfo. Reload never loads the native library.
+            // Only package startup provides ApplicationInfo. Recover it from Outlook on hot reload.
             val host = info ?: runCatching { classLoader.outlookApplication().applicationInfo }
                 .onFailure { logError("Unable to locate the Outlook cache during hot reload", it) }.getOrNull()
-            val resolver = DexKitResolver(classLoader, host, allowScan = info != null)
-            activeResolver = resolver
-            installHookSafely(InboxAdsHook(classLoader, hooks, settings, resolver))
-            installHookSafely(PreferMarkReadHook(classLoader, hooks, settings))
-            installHookSafely(MessageScrollingHook(classLoader, hooks, settings))
-            miPushMatchHook = MiPushMatchHook(classLoader, hooks, settings, resolver).also(::installHookSafely)
-            val markRead = MarkAllReadHook(classLoader, hooks, settings, resolver)
-            markAllReadHook = markRead.also(::installHookSafely)
-            val spam = SpamUnreadHook(classLoader, hooks, settings, markRead::scheduleRefresh).also(::installHookSafely)
-            val translation = MailTranslationHook(classLoader, hooks, settings) { bar ->
-                settingsHook?.openTranslation(bar)
+            DexKitResolver(classLoader, host).use { resolver ->
+                installHookSafely(InboxAdsHook(classLoader, hooks, settings, resolver))
+                installHookSafely(PreferMarkReadHook(classLoader, hooks, settings))
+                installHookSafely(MessageScrollingHook(classLoader, hooks, settings))
+                miPushMatchHook = MiPushMatchHook(classLoader, hooks, settings, resolver).also(::installHookSafely)
+                val markRead = MarkAllReadHook(classLoader, hooks, settings, resolver)
+                markAllReadHook = markRead.also(::installHookSafely)
+                val spam = SpamUnreadHook(classLoader, hooks, settings, markRead::scheduleRefresh)
+                    .also(::installHookSafely)
+                val translation = MailTranslationHook(classLoader, hooks, settings) { bar ->
+                    settingsHook?.openTranslation(bar)
+                }
+                translationHook = translation.also(::installHookSafely)
+                settingsHook = SettingsHook(
+                    classLoader, hooks, settings, resolver, markRead::onSettingChanged, spam::onSettingChanged,
+                    translation::onSettingChanged,
+                ).also(::installHookSafely)
             }
-            translationHook = translation.also(::installHookSafely)
-            settingsHook = SettingsHook(
-                classLoader, hooks, settings, resolver, markRead::onSettingChanged, spam::onSettingChanged,
-                translation::onSettingChanged,
-            ).also(::installHookSafely)
         } finally {
-            activeResolver?.run {
-                close()
-                activeDescriptors = snapshot()
-            }
             hooks.removeObsoleteHooks()
         }
         // Publish only after installation so a reload cannot take over during startup.
