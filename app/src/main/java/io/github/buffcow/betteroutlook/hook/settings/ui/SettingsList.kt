@@ -399,6 +399,7 @@ internal class SettingsList(
             "mail_checkmark" to listOf("mail_checkmark", "mail_read", "checkmark_circle"),
             "folder_prohibited" to listOf("folder_prohibited", "folder"),
             "swipe_right" to listOf("swipe_right", "arrow_sort", "document", "options"),
+            "alert_off" to listOf("alert_off", "alert", "mail"),
             "chat_sparkle" to listOf("chat_sparkle", "sparkle", "bot", "chat", "options"),
             "book_globe" to listOf("book_globe", "globe", "local_language"),
             "globe" to listOf("globe", "local_language"),

@@ -13,6 +13,7 @@ import io.github.buffcow.betteroutlook.hook.MessageScrollingHook
 import io.github.buffcow.betteroutlook.hook.PreferMarkReadHook
 import io.github.buffcow.betteroutlook.hook.SpamUnreadHook
 import io.github.buffcow.betteroutlook.hook.markread.MarkAllReadHook
+import io.github.buffcow.betteroutlook.hook.mipush.MiPushMatchHook
 import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.hook.settings.SettingsHook
 import io.github.buffcow.betteroutlook.hook.translation.MailTranslationHook
@@ -28,6 +29,7 @@ class MainModule : XposedModule() {
 
     private var processName: String? = null
     private var markAllReadHook: MarkAllReadHook? = null
+    private var miPushMatchHook: MiPushMatchHook? = null
     private var settingsHook: SettingsHook? = null
     private var translationHook: MailTranslationHook? = null
     private var activeDescriptors = emptyMap<String, String>()
@@ -72,6 +74,8 @@ class MainModule : XposedModule() {
             logDebug("Hot reload declined: settings, translation or mark-read confirmation is still active")
             return false
         }
+        miPushMatchHook?.stop()
+        miPushMatchHook = null
         translationHook = null
         settingsHook = null
         markAllReadHook = null
@@ -147,6 +151,7 @@ class MainModule : XposedModule() {
             installHookSafely(InboxAdsHook(classLoader, hooks, settings))
             installHookSafely(PreferMarkReadHook(classLoader, hooks, settings))
             installHookSafely(MessageScrollingHook(classLoader, hooks, settings))
+            miPushMatchHook = MiPushMatchHook(classLoader, hooks, settings).also(::installHookSafely)
             val markRead = MarkAllReadHook(classLoader, hooks, settings, resolver)
             markAllReadHook = markRead.also(::installHookSafely)
             val spam = SpamUnreadHook(classLoader, hooks, settings, markRead::scheduleRefresh).also(::installHookSafely)

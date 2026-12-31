@@ -66,6 +66,10 @@ internal class FeatureSettings(loader: ClassLoader) {
         get() = store?.getBoolean(FIX_MESSAGE_SCROLLING, false) ?: false
         set(value) = checkNotNull(store).edit().putBoolean(FIX_MESSAGE_SCROLLING, value).apply()
 
+    var dismissMiPush: Boolean
+        get() = store?.getBoolean(DISMISS_MI_PUSH, false) ?: false
+        set(value) = putBoolean(DISMISS_MI_PUSH, value)
+
     val translationClient = TranslationClient()
 
     var translationProvider: TranslationProvider<*>
@@ -154,5 +158,6 @@ internal class FeatureSettings(loader: ClassLoader) {
         const val SPAM_UNREAD_ONLY = "spam_unread_only"
         const val PREFER_MARK_READ = "prefer_mark_read"
         const val FIX_MESSAGE_SCROLLING = "fix_message_scrolling"
+        const val DISMISS_MI_PUSH = "dismiss_mi_push"
     }
 }

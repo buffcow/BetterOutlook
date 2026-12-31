@@ -194,6 +194,12 @@ internal class NativeSettingsDialog(
             ) { checked ->
                 change { settings.fixMessageScrolling = checked }
             }
+            row(
+                scope, strings[R.string.settings_dismiss_mi_push], settings.dismissMiPush,
+                strings[R.string.settings_dismiss_mi_push_summary],
+            ) { checked ->
+                change { settings.dismissMiPush = checked }
+            }
             translationRow(scope, owner, strings[R.string.settings_translation], configure)
         }
         val body = callback(alert.parameterTypes[5]) {

@@ -25,6 +25,8 @@
     <string name="settings_prefer_mark_read_summary">同时选中已读和未读邮件时，底部菜单会显示「标为已读」。</string>
     <string name="settings_fix_message_scrolling">修复邮件滚动</string>
     <string name="settings_fix_message_scrolling_summary">若快滑后邮件立即停住，或慢滑时翻译栏卡在顶部，可尝试开启。</string>
+    <string name="settings_dismiss_mi_push">清除小米推送通知</string>
+    <string name="settings_dismiss_mi_push_summary">打开会话时，逐封匹配当前可见的邮件，只清除能唯一对应的小米推送通知。</string>
     <string name="settings_translation">邮件翻译</string>
 
     <string name="translation_enable">启用邮件翻译</string>

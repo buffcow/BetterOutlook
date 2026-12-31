@@ -16,11 +16,16 @@ original APK untouched.
 | **Junk Email unread count**                     | Shows only the unread count for Junk Email in the folder list and Favorites.                            |        101         |
 | **Prefer Mark as Read**                         | Prioritizes **Mark as Read** when you select both read and unread messages.                             |        101         |
 | **Fix message scrolling**                       | Lets the header and translation bar scroll with the text and fixes lost momentum in some long messages. |        101         |
+| **Dismiss Mi Push notifications**               | Dismisses only notifications that uniquely match visible messages in the open conversation.             |        101         |
 | **[Message translation](#message-translation)** | Switch engines and languages in a message, read bilingual text and reuse cached translations.           |        101         |
 | **BetterOutlook settings**                      | Manage features and translation preferences in Outlook settings.                                        |        101         |
 
 > **You can’t undo Mark all as read.** It covers both **Focused** and **Other**, including messages that haven’t been
 > downloaded. In the unified inbox, it applies to all accounts.
+
+You can enable **Dismiss Mi Push notifications** under **Settings → More → BetterOutlook → Reading mail**.
+BetterOutlook matches the mailbox, message and Mi Push IDs in memory. Notifications received while the feature was off,
+before Outlook restarted or before the module reloaded may remain.
 
 ### Message translation
 
@@ -89,7 +94,8 @@ updates may change the internal methods the module uses.
 Open [BetterOutlook Releases in the LSPosed module repository](https://github.com/Xposed-Modules-Repo/io.github.buffcow.betteroutlook/releases).
 Under **Assets**, download and install the `.apk` file. You can also [build the APK from source](#build-from-source).
 2. Enable **BetterOutlook** in LSPosed and confirm that **Microsoft Outlook** is selected in its scope.
-3. Force stop Outlook, then reopen it. **Fix message scrolling** and **Show translation bar early** are off by default.
+3. Force stop Outlook, then reopen it. **Fix message scrolling**, **Dismiss Mi Push notifications** and **Show translation bar
+   early** are off by default.
 
 In Outlook, open **Settings → More → BetterOutlook**. Switches on the main page apply immediately to all accounts on this
 device. Settings open in Outlook’s task. If the private Activity is unavailable, the entry tries the original dialogs.

@@ -45,6 +45,12 @@ internal class BetterOutlookSettingsActivity(
             ) {
                 settings.fixMessageScrolling = it
             }
+            toggle(
+                "alert_off", R.string.settings_dismiss_mi_push, R.string.settings_dismiss_mi_push_summary,
+                settings::dismissMiPush,
+            ) {
+                settings.dismissMiPush = it
+            }
             navigate(
                 "local_language", R.string.settings_translation,
                 summary = {

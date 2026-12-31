@@ -25,6 +25,8 @@
     <string name="settings_prefer_mark_read_summary">When you select both read and unread messages, the bottom menu shows “Mark as Read”.</string>
     <string name="settings_fix_message_scrolling">Fix message scrolling</string>
     <string name="settings_fix_message_scrolling_summary">Try this if scrolling stops as soon as you lift your finger or the translation bar gets stuck at the top.</string>
+    <string name="settings_dismiss_mi_push">Dismiss Mi Push notifications</string>
+    <string name="settings_dismiss_mi_push_summary">When you open a conversation, dismiss only the Mi Push notifications that uniquely match visible messages.</string>
     <string name="settings_translation">Message translation</string>
 
     <string name="translation_enable">Enable translation</string>
