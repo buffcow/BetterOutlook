@@ -6,6 +6,8 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import io.github.buffcow.betteroutlook.dexkit.DexKitFinder
+import io.github.buffcow.betteroutlook.dexkit.DexKitResolver
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.HookInstaller
@@ -14,6 +16,9 @@ import io.github.buffcow.betteroutlook.hook.settings.FeatureSettings
 import io.github.buffcow.betteroutlook.logDebug
 import io.github.buffcow.betteroutlook.logError
 import io.github.buffcow.betteroutlook.resource.outlookResourceId
+import org.luckypray.dexkit.result.FieldUsingType
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.WeakHashMap
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -30,6 +35,7 @@ internal class MiPushMatchHook(
     private val loader: ClassLoader,
     private val hooks: HookRegistry,
     private val settings: FeatureSettings,
+    private val resolver: DexKitResolver,
 ) : HookInstaller() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS, ArrayBlockingQueue(32))
@@ -53,13 +59,45 @@ internal class MiPushMatchHook(
         logDebug("Installed Mi Push notification cleanup")
     }
 
-    private fun installMetadataHook() {
-        val generate = loader.loadClass("com.xiaomi.mipush.sdk.PushMessageHelper").findMethod("generateMessage", 3)
+    private fun metadataIdGetter(generate: Method): Method {
         // The SDK posts the metadata ID as message_id, but getMessageId() prefers the envelope ID.
         // Several zero-argument methods named a differ only in their DEX return type.
-        val id = generate.parameterTypes[1].declaredMethods.single {
-            it.name == "a" && it.parameterCount == 0 && it.returnType == String::class.java
-        }.apply { isAccessible = true }
+        val metaType = generate.parameterTypes[1]
+        return resolver.method(
+            "mipush.metadata.id.v1",
+            {
+                declaringClass == metaType && !Modifier.isStatic(modifiers) &&
+                        parameterCount == 0 && returnType == String::class.java
+            },
+            DexKitFinder("required metadata ID read by generateMessage") {
+                val methods = getClassData(metaType)?.methods ?: return@DexKitFinder null
+                // The required-ID check reads exactly the field exposed by the ID getter.
+                val check = methods.singleOrNull {
+                    with(it) {
+                        paramCount == 0 && returnTypeName == "void" &&
+                                usingStrings.any { value -> value.contains("Required field 'id' was not present") }
+                    }
+                } ?: return@DexKitFinder null
+                val idField = check.usingFields.filter { it.usingType == FieldUsingType.Read }
+                    .map { it.field }.distinctBy { it.descriptor }.singleOrNull {
+                        with(it) { className == metaType.name && typeName == String::class.java.name }
+                    } ?: return@DexKitFinder null
+                val calls = getMethodData(generate)?.invokes.orEmpty().map { it.descriptor }
+                methods.singleOrNull {
+                    with(it) {
+                        paramCount == 0 && returnTypeName == String::class.java.name && descriptor in calls &&
+                                usingFields.singleOrNull()?.run {
+                                    usingType == FieldUsingType.Read && field.descriptor == idField.descriptor
+                                } == true
+                    }
+                }?.descriptor
+            },
+        )
+    }
+
+    private fun installMetadataHook() {
+        val generate = loader.loadClass("com.xiaomi.mipush.sdk.PushMessageHelper").findMethod("generateMessage", 3)
+        val id = metadataIdGetter(generate)
         hooks.intercept("mail.mipush.metadata", generate) { chain ->
             val result = chain.proceed()
             if (result != null && chain.args[2] == false) observe("metadata") {

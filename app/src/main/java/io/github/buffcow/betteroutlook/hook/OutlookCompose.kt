@@ -3,6 +3,7 @@ package io.github.buffcow.betteroutlook.hook
 import android.content.Context
 import android.util.AttributeSet
 import android.view.View
+import io.github.buffcow.betteroutlook.dexkit.DexKitResolver
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import java.lang.reflect.Modifier
@@ -15,7 +16,7 @@ import java.lang.reflect.Proxy
  * Email: 42611305+buffcow@users.noreply.github.com
  * <p>Create on 2026/12/21 17:38</p>
  */
-internal class OutlookCompose(loader: ClassLoader, unitType: Class<*>) {
+internal class OutlookCompose(loader: ClassLoader, unitType: Class<*>, resolver: DexKitResolver) {
     // The settings list entry needs only callback adapters when the Activity proxy is available.
     private val composeView by lazy { loader.loadClass("androidx.compose.ui.platform.ComposeView") }
     private val create by lazy { composeView.getConstructor(Context::class.java, AttributeSet::class.java) }
@@ -28,9 +29,10 @@ internal class OutlookCompose(loader: ClassLoader, unitType: Class<*>) {
 
     // Outlook ships its own Kotlin runtime. Discover its Unit singleton and function types
     // from the compiled dialog instead of passing module lambdas across class loaders.
-    val unit: Any = requireNotNull(unitType.fields.single { field ->
-        with(field) { type == unitType && Modifier.isStatic(modifiers) }
-    }.get(null))
+    private val singleton = resolver.declaredField("compose.unit.v1", unitType) { type, modifiers ->
+        type == unitType && Modifier.isPublic(modifiers) && Modifier.isStatic(modifiers)
+    }
+    val unit: Any by lazy { requireNotNull(singleton.get(null)) }
 
     fun createHost(context: Context): View = (create.newInstance(context, null) as View).apply {
         // Keep the temporary composition's saved-state key separate from Outlook's other views.

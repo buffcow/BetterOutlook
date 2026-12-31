@@ -85,8 +85,14 @@ The project targets Java 11 bytecode and uses the Gradle-managed JVM toolchain c
   lower-API implementation. In particular, `HookBuilder.setId()` requires API 102 and must not be
   called unconditionally while `minApiVersion` is 101.
 - Do not use `XposedHelpers`, `XposedBridge`, `XC_MethodHook`, `XC_MethodReplacement`, or `MethodHookParam`.
-- Resolve the target `Method` or `Constructor` with reflection. Register feature hooks through
-  `HookRegistry.intercept()` using `hooks.intercept(hookId, target) { chain -> ... }`.
+- Use direct reflection for stable, unobfuscated names. Resolve obfuscated classes, methods, and fields
+  in Outlook and its bundled SDKs through the shared `DexKitResolver` during hook installation.
+  Never hardcode obfuscated names in lookups, comparisons, or fallbacks. Anchor each `DexKitFinder`
+  to stable signatures, strings, or code references and require a unique match. Validate cached
+  descriptors against the expected owner and signature. Skip the affected hook if resolution fails.
+  Only a cold start may scan DEX files or write the descriptor cache.
+- Register the resolved `Method` or `Constructor` through `HookRegistry.intercept()` using
+  `hooks.intercept(hookId, target) { chain -> ... }`.
   Keep direct `hook(target).intercept(...)` calls inside `HookRegistry` so API 101 uses ordinary hooks.
 - Give each logical hook a unique, stable ID such as `inbox.ads.placement`. Keep it consistent across
   releases and independent of obfuscated class names, method names, and localized labels.
@@ -110,6 +116,11 @@ The project targets Java 11 bytecode and uses the Gradle-managed JVM toolchain c
 
 - Keep initial loading and hot reload on the same `MainModule.installHooks()` path. Pass the shared
   `HookRegistry` for that installation to each `HookInstaller`.
+- In `onHotReloading()`, verify the Outlook APK fingerprint and all active DexKit descriptors
+  against the disk cache. If verification fails, return `false` before stopping workers or
+  changing hooks so the old generation stays active.
+- During hot reload, resolve DexKit targets from the cache only. Never repair the cache or use
+  SDK probes, member enumeration, or old hook handles to discover missing targets.
 - In `onHotReloading()`, accept reload only when Outlook's main process and class loader are ready.
   Stop module-owned workers and unregister external callbacks before accepting. Save only Outlook's
   class loader. Objects created by the old module can keep its class loader alive.

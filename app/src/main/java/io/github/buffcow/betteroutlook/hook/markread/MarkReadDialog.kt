@@ -3,6 +3,7 @@ package io.github.buffcow.betteroutlook.hook.markread
 import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
+import io.github.buffcow.betteroutlook.dexkit.DexKitResolver
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.logError
@@ -17,7 +18,7 @@ import java.util.WeakHashMap
  * Email: 42611305+buffcow@users.noreply.github.com
  * <p>Create on 2026/12/19 17:55</p>
  */
-internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Unit) {
+internal class MarkReadDialog(loader: ClassLoader, resolver: DexKitResolver, private val refresh: () -> Unit) {
     private val target = loader.loadClass(
         "com.microsoft.office.outlook.mailui.actions.composable.MarkReadTarget"
     )
@@ -27,7 +28,9 @@ internal class MarkReadDialog(loader: ClassLoader, private val refresh: () -> Un
     private val model = list.findMethod("getConversationListViewModel")
     private val activity = list.findMethod("getActivity")
     private val manager = list.findMethod("getFolderManager")
-    private val prompt by lazy { NativeMarkReadPrompt(loader, list) }
+
+    // Resolve host descriptors before the installation's DexKit bridge closes.
+    private val prompt = NativeMarkReadPrompt(loader, list, resolver)
     private val current = manager.returnType.findMethod("getCurrentFolderSelection", Integer.TYPE)
     private val selection = current.returnType
     private val getFolders = manager.returnType.findMethod("getFolders", selection)

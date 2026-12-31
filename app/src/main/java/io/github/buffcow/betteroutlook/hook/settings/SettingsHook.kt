@@ -45,9 +45,14 @@ internal class SettingsHook(
     override fun install() = with(loader) {
         // Install before resolving the entry so Android can also recreate pages directly.
         runCatching(proxy::install).onFailure { logError("Settings Activity proxy unavailable", it) }
-        val click = loadClass("${PACKAGE}ui.SettingsListLayoutKt")
-            .findMethod($$"SettingsListLayout$lambda$2$0$0$1$7$0", 2)
-        val compose = OutlookCompose(loader, click.returnType)
+        val layout = loadClass("${PACKAGE}ui.SettingsListLayoutKt")
+        val clickId = "settings.click"
+        val click = resolver.lambda("$clickId.v1", layout, "SettingsListLayout", 2) {
+            !returnType.isPrimitive && parameterTypes.run {
+                this[0].name == "${PACKAGE}viewmodels.SettingsBaseViewModel" && this[1].name == "${PACKAGE}Component"
+            }
+        }
+        val compose = OutlookCompose(loader, click.returnType, resolver)
         // Resolve fallback descriptors while the startup resolver is still open. A change to
         // Outlook's dialog implementation must never prevent the Activity entry from working.
         val fallback = runCatching { SettingsTargets(loader, resolver) }
@@ -98,7 +103,7 @@ internal class SettingsHook(
                 synchronized(entries) { entries.remove(owner) }
             }
         }
-        hooks.intercept("settings.click", click) { chain ->
+        hooks.intercept(clickId, click) { chain ->
             val component = chain.args[1]
             val owner = synchronized(entries) {
                 entries.entries.firstOrNull { it.value === component }?.key

@@ -12,6 +12,7 @@ import java.io.Closeable
 import java.io.File
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.Properties
 
 /**
@@ -66,10 +67,14 @@ internal class DexKitResolver(
 
     // Compare only the descriptors actually used by this generation, including optional targets
     // that resolved successfully. A new resolver has already checked the current APK fingerprint.
-    fun snapshot(): Map<String, String> = resolved.toMap()
+    class Snapshot(val apk: String, val targets: Map<String, String>)
 
-    fun canRestore(snapshot: Map<String, String>): Boolean =
-        snapshot.isNotEmpty() && snapshot.all { (key, descriptor) -> descriptors.getProperty(key) == descriptor }
+    fun snapshot(): Snapshot? = descriptors.getProperty("apk")?.let { Snapshot(it, resolved.toMap()) }
+
+    fun canRestore(snapshot: Snapshot): Boolean = with(snapshot) {
+        apk == descriptors.getProperty("apk") && targets.isNotEmpty() &&
+                targets.all { (key, value) -> descriptors.getProperty(key) == value }
+    }
 
     fun method(key: String, validate: Method.() -> Boolean, vararg finders: DexKitFinder): Method =
         resolve("method.$key", { DexMethod(it).getMethodInstance(loader) }, validate, finders)
@@ -81,6 +86,51 @@ internal class DexKitResolver(
 
     fun type(key: String, validate: Class<*>.() -> Boolean, vararg finders: DexKitFinder): Class<*> =
         resolve("class.$key", { DexClass(it).getInstance(loader) }, validate, finders)
+
+    // Resolve only members of the anchored host types. Apply the same signature checks to
+    // DEX candidates and cached descriptors, including methods that differ only by return type.
+    fun declaredMethod(
+        key: String,
+        owners: List<Class<*>>,
+        arity: Int,
+        prefix: String = "",
+        matches: Method.() -> Boolean,
+    ): Method {
+        val valid: Method.() -> Boolean = {
+            declaringClass in owners && parameterCount == arity && name.startsWith(prefix) && matches()
+        }
+        return method(key, valid, DexKitFinder("declaring types and method signature") {
+            owners.flatMap { getClassData(it)?.methods ?: return@DexKitFinder null }.singleOrNull {
+                with(it) {
+                    isMethod && paramCount == arity && name.startsWith(prefix) && getMethodInstance(loader).valid()
+                }
+            }?.descriptor
+        })
+    }
+
+    // Kotlin numbers nested lambdas by source order. Only the enclosing function name is stable.
+    fun lambda(
+        key: String,
+        owner: Class<*>,
+        function: String,
+        arity: Int,
+        matches: Method.() -> Boolean,
+    ): Method = declaredMethod(key, listOf(owner), arity, $$"$${function}$lambda$") {
+        Modifier.isStatic(modifiers) && matches()
+    }
+
+    fun declaredField(
+        key: String,
+        owner: Class<*>,
+        matches: (type: Class<*>, modifiers: Int) -> Boolean,
+    ): Field {
+        val valid: Field.() -> Boolean = { declaringClass == owner && matches(type, modifiers) }
+        return field(key, valid, DexKitFinder("declaring type and field signature") {
+            getClassData(owner)?.fields?.singleOrNull {
+                with(it) { matches(getTypeInstance(loader), modifiers) }
+            }?.descriptor
+        })
+    }
 
     private fun <T : Any> resolve(
         key: String,
@@ -95,7 +145,7 @@ internal class DexKitResolver(
 
         descriptors.getProperty(key)?.let { descriptor ->
             candidate(descriptor)?.let { return it }
-            if (!allowScan) error("Invalid cached target $key, restart Outlook")
+            check(allowScan) { "Invalid cached target $key, restart Outlook" }
             descriptors.remove(key)
             dirty = true
         }
@@ -126,17 +176,17 @@ internal class DexKitResolver(
         }
         if (!dirty) return
         val file = cache ?: return
-        runCatching {
-            with(file) {
-                val output = startWrite()
-                try {
-                    descriptors.store(output, "BetterOutlook")
-                    finishWrite(output)
-                } catch (error: Throwable) {
-                    failWrite(output)
-                    throw error
-                }
-            }
-        }.onFailure { logError("Unable to save DexKit cache", it) }
+        runCatching { writeCache(file) }.onFailure { logError("Unable to save DexKit cache", it) }
+    }
+
+    private fun writeCache(file: AtomicFile) = with(file) {
+        val output = startWrite()
+        try {
+            descriptors.store(output, "BetterOutlook")
+            finishWrite(output)
+        } catch (error: Throwable) {
+            failWrite(output)
+            throw error
+        }
     }
 }

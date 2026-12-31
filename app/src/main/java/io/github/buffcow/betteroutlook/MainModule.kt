@@ -32,7 +32,7 @@ class MainModule : XposedModule() {
     private var miPushMatchHook: MiPushMatchHook? = null
     private var settingsHook: SettingsHook? = null
     private var translationHook: MailTranslationHook? = null
-    private var activeDescriptors = emptyMap<String, String>()
+    private var activeDescriptors: DexKitResolver.Snapshot? = null
 
     @Volatile
     private var outlookClassLoader: ClassLoader? = null
@@ -54,12 +54,13 @@ class MainModule : XposedModule() {
     override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
         val loader = outlookClassLoader ?: return false
         if (getApiVersion() < API_102 || processName != OUTLOOK_PACKAGE) return false
+        val snapshot = activeDescriptors ?: return false
 
         // The old loader still owns libdexkit during onHotReloaded. Check the same disk cache
         // the new generation will see before retiring any callbacks or stopping any workers.
         val reusable = runCatching {
             DexKitResolver(loader, loader.outlookApplication().applicationInfo, allowScan = false).use {
-                it.canRestore(activeDescriptors)
+                it.canRestore(snapshot)
             }
         }.onFailure { logError("Unable to verify DexKit targets before hot reload", it) }.getOrDefault(false)
         if (!reusable) {
@@ -148,10 +149,10 @@ class MainModule : XposedModule() {
                 .onFailure { logError("Unable to locate the Outlook cache during hot reload", it) }.getOrNull()
             val resolver = DexKitResolver(classLoader, host, allowScan = info != null)
             activeResolver = resolver
-            installHookSafely(InboxAdsHook(classLoader, hooks, settings))
+            installHookSafely(InboxAdsHook(classLoader, hooks, settings, resolver))
             installHookSafely(PreferMarkReadHook(classLoader, hooks, settings))
             installHookSafely(MessageScrollingHook(classLoader, hooks, settings))
-            miPushMatchHook = MiPushMatchHook(classLoader, hooks, settings).also(::installHookSafely)
+            miPushMatchHook = MiPushMatchHook(classLoader, hooks, settings, resolver).also(::installHookSafely)
             val markRead = MarkAllReadHook(classLoader, hooks, settings, resolver)
             markAllReadHook = markRead.also(::installHookSafely)
             val spam = SpamUnreadHook(classLoader, hooks, settings, markRead::scheduleRefresh).also(::installHookSafely)

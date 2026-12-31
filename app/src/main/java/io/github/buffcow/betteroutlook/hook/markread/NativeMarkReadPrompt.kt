@@ -1,6 +1,7 @@
 package io.github.buffcow.betteroutlook.hook.markread
 
 import android.view.View
+import io.github.buffcow.betteroutlook.dexkit.DexKitResolver
 import io.github.buffcow.betteroutlook.extension.findMethod
 import io.github.buffcow.betteroutlook.extension.invokeUnwrapped
 import io.github.buffcow.betteroutlook.hook.OutlookCompose
@@ -15,7 +16,7 @@ import java.lang.reflect.Modifier
  * Email: 42611305+buffcow@users.noreply.github.com
  * <p>Create on 2026/12/21 16:25</p>
  */
-internal class NativeMarkReadPrompt(loader: ClassLoader, list: Class<*>) {
+internal class NativeMarkReadPrompt(loader: ClassLoader, list: Class<*>, resolver: DexKitResolver) {
     private val dialog = loader.loadClass(
         "com.microsoft.office.outlook.mailui.actions.composable.MarkFolderReadConfirmDialogKt"
     ).findMethod("MarkFolderReadConfirmDialog", 9)
@@ -24,16 +25,17 @@ internal class NativeMarkReadPrompt(loader: ClassLoader, list: Class<*>) {
     )
     private val confirm = viewModel.findMethod("confirmMarkRead", 1)
     private val provider = list.findMethod("getTabViewModelProvider")
-    private val getModel = provider.returnType.declaredMethods.single { method ->
-        with(method) {
-            !Modifier.isStatic(modifiers) && parameterTypes.contentEquals(arrayOf(Class::class.java)) &&
-                    returnType.isAssignableFrom(viewModel)
+    private val getModel = resolver.declaredMethod("markRead.getModel.v1", listOf(provider.returnType), 1) {
+        !Modifier.isStatic(modifiers) && parameterTypes[0] == Class::class.java && returnType.isAssignableFrom(viewModel)
+    }
+    private val content = resolver.lambda("markRead.content.v1", dialog.declaringClass, dialog.name, 5) {
+        !returnType.isPrimitive && parameterTypes.run {
+            this[0] == Boolean::class.java && this[1] == Boolean::class.java && this[2] == String::class.java &&
+                    this[3] == dialog.parameterTypes[6] && this[4] == Int::class.java
         }
-    }.apply { isAccessible = true }
+    }
 
-    val compose = OutlookCompose(
-        loader, dialog.declaringClass.findMethod($$"MarkFolderReadConfirmDialog$lambda$0", 5).returnType
-    )
+    val compose = OutlookCompose(loader, content.returnType, resolver)
 
     fun render(
         host: View,

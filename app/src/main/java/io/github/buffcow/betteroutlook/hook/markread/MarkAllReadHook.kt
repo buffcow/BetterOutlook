@@ -42,7 +42,7 @@ internal class MarkAllReadHook(
     }
 
     override fun install() {
-        dialog = MarkReadDialog(loader, ::scheduleRefresh)
+        dialog = MarkReadDialog(loader, resolver, ::scheduleRefresh)
         toolbar = MailToolbar(loader, dialog, settings)
         bindList()
         observeMail()
@@ -82,7 +82,15 @@ internal class MarkAllReadHook(
         // Opening a conversation can keep the list resumed and leave its folder unchanged.
         after("conversation", list.findMethod("setOpenedConversationData", 1)) { _, _ -> scheduleRefresh() }
         after("actionMode", list.findMethod("setInActionMode", 1)) { _, _ -> scheduleRefresh() }
-        after("selection", list.findMethod($$"folderSelectionListener$lambda$0", 5)) { _, _ -> scheduleRefresh() }
+        runCatching {
+            val selection = resolver.lambda("markRead.selection.v1", list, "folderSelectionListener", 5) {
+                returnType == Void.TYPE && parameterTypes.run {
+                    this[0] == list && this[2] == this[3] && this[4] == Int::class.java &&
+                            this[2].name == "com.microsoft.office.outlook.olmcore.model.FolderSelection"
+                }
+            }
+            after("selection", selection) { _, _ -> scheduleRefresh() }
+        }.onFailure { logError("Unable to observe folder selection", it) }
         after("contents", changes.findMethod("handleMessageListEntryChanges", 4)) { _, _ -> scheduleRefresh() }
         // The other inbox tab can receive mail without changing the visible collection.
         after("folders", pane.findMethod("setViewAndFavoritesList", 3)) { _, _ -> scheduleRefresh() }
@@ -114,7 +122,12 @@ internal class MarkAllReadHook(
 
         runCatching {
             val composer = loader.loadClass("com.microsoft.office.outlook.platform.ui.PartnerTopAppBarComposer")
-            after("compose", composer.findMethod($$"getTopAppBarActions$lambda$1$0", 4)) { _, args ->
+            val actions = resolver.lambda("markRead.compose.v1", composer, "getTopAppBarActions", 4) {
+                returnType == Boolean::class.java && parameterTypes.run {
+                    List::class.java.isAssignableFrom(this[0]) && this[1] == List::class.java && this[2] == composer
+                }
+            }
+            after("compose", actions) { _, args ->
                 toolbar.compose(requireNotNull(args[2]), requireNotNull(args[0]))
             }
             logDebug("Installed Compose mark-read action")
@@ -124,7 +137,11 @@ internal class MarkAllReadHook(
             val navigation = loader.loadClass(
                 "com.microsoft.office.outlook.platform.navigation.NavigationToolbarMenuComposerKt"
             )
-            val menu = navigation.findMethod($$"compose$lambda$0", 3)
+            val menu = resolver.lambda("markRead.menu.v1", navigation, "compose", 3) {
+                !returnType.isPrimitive && parameterTypes.run {
+                    !this[0].isPrimitive && Activity::class.java.isAssignableFrom(this[1]) && this[2] == Menu::class.java
+                }
+            }
             val targets = ClassicToolbarTargets(menu.parameterTypes[0], resolver)
             // Outlook applies MenuItem visibility just after this predicate returns. Post one
             // refresh for the batch. Compose already calls us after rebuilding its action list.

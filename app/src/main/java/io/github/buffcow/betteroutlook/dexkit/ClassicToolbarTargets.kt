@@ -18,11 +18,13 @@ import java.lang.reflect.Modifier
  * <p>Create on 2026/12/25 10:24</p>
  */
 internal class ClassicToolbarTargets(private val composer: Class<*>, resolver: DexKitResolver) {
-    private val fields = composer.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
-    val host: Field = fields.single {
-        it.type.name == "com.microsoft.office.outlook.platform.sdk.host.ToolbarMenuContributionHost"
-    }.apply { isAccessible = true }
-    val entries: Field = fields.single { Map::class.java.isAssignableFrom(it.type) }.apply { isAccessible = true }
+    val host: Field = resolver.declaredField("toolbar.host.v1", composer) { type, modifiers ->
+        !Modifier.isStatic(modifiers) &&
+                type.name == "com.microsoft.office.outlook.platform.sdk.host.ToolbarMenuContributionHost"
+    }
+    val entries: Field = resolver.declaredField("toolbar.entries.v1", composer) { type, modifiers ->
+        !Modifier.isStatic(modifiers) && Map::class.java.isAssignableFrom(type)
+    }
 
     private val loader = requireNotNull(composer.classLoader)
     val listener = implementation(resolver, "toolbar.listener.v1", MenuItem.OnMenuItemClickListener::class.java, composer)
